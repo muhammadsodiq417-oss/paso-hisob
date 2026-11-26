@@ -818,7 +818,7 @@ function statusPatch(order, st){
   const p = {status: st, history: [...(order.history || []), {st, at: Date.now(), by: Session.id}]};
   const k = {jarayon: 'startedAt', tayyor: 'readyAt', topshirildi: 'deliveredAt', bekor: 'cancelledAt'}[st];
   if (k) p[k] = Date.now();
-  if (st === 'tayyor' && order.notify?.status !== 'sent') p.notify = {status: 'pending', device: DEVICE_ID, at: Date.now()};
+  if (st === 'tayyor' && order.notify?.status !== 'sent') { const c = Store.get('clients', order.clientId); p.notify = c?.tgChatId ? {status: 'pending', device: DEVICE_ID, at: Date.now()} : {status: 'nochat', at: Date.now()} }
   return p;
 }
 function readyToast(o){ const c = Store.get('clients', o.clientId); toast(c?.tgChatId && Bot.token() ? `№${o.no} tayyor — mijozga xabar yuborilmoqda` : `№${o.no} tayyor. Mijoz botga ulanmagan — buyurtma ichidan SMS yuborish mumkin`, 'good') }
@@ -1217,7 +1217,7 @@ VIEWS.bugun = () => {
   const tushum = D.pays.filter(p => p.date === tk).reduce((s, p) => s + (+p.amount || 0), 0);
   const qty = today.reduce((s, o) => s + (+o.qty || 0), 0);
   const overdue = [...cols.qabul, ...cols.jarayon].filter(isOverdue);
-  const nf = cols.tayyor.filter(o => ['failed', 'nochat'].includes(o.notify?.status));
+  const nf = cols.tayyor.filter(o => ['failed', 'nochat'].includes(o.notify?.status) || (o.notify?.status === 'pending' && !Bot.token()));
   const debtTotal = Store.all('clients').reduce((s, c) => s + clientDebt(c.id), 0);
   const unassigned = workItems().filter(({o, it}) => !it.empId && it.st !== 'tayyor' && ['qabul', 'jarayon'].includes(o.status)).length;
   const colHTML = (k, title) => `<div class="bcol ${state.boardTab === k ? 'on' : ''}"><div class="bcol-h">${statusPill(k)}<span class="cnt">${cols[k].length} ta</span></div>${cols[k].length ? cols[k].map(ocard).join('') : `<div class="card">${empty('list', title)}</div>`}</div>`;
