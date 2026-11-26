@@ -9,22 +9,13 @@ Ma'lumotlar Firebase serverida saqlanadi, har bir telefon va kompyuterda offline
   shuning uchun hamma qurilma o'zi ulanadi.
 - **Telegram bot:** @paso_xizmat_bot (nomi, tavsifi va "about" matni yozilgan).
 
-## Siz qiladigan 2 ta ish
+## Sayt manzili
+**https://muhammadsodiq417-oss.github.io/paso-hisob/** (GitHub Pages, `paso-hisob` repozitoriysi).
+Yangilash: shu repo'ga o'zgarish yuklansa, sayt 1 daqiqada yangilanadi.
+Telefonda saytni ochib, brauzer menyusidan **"Bosh ekranga qo'shish"**ni tanlang — ilova kabi ishlaydi va internetsiz ham ochiladi.
 
-### 1. Saytni internetga joylash
-Variant A — **Firebase Hosting** (tavsiya, loyiha allaqachon `.firebaserc` ga yozilgan):
-```
-npm i -g firebase-tools
-firebase login
-firebase deploy
-```
-Manzil: https://paso-ustaxona.web.app
-
-Variant B — **Netlify**: https://app.netlify.com/drop ga shu papkani tashlang.
-
-Saytni telefonda ochib, brauzer menyusidan **"Bosh ekranga qo'shish"**ni tanlang. Shunda ilova kabi ishlaydi va internet yo'q paytda ham ochiladi.
-
-### 2. Bot tokenini qo'yish (30 soniya)
+## Sizdan qoladigan bitta ish
+### Bot tokenini qo'yish (30 soniya)
 1. Telegramda **@BotFather** chatini oching → "Done! Congratulations…" xabaridagi tokenni nusxalang.
 2. PASO → **Sozlamalar → Telegram bot** → tokenni qo'ying → **Tekshirish**.
 3. Doim yoniq turadigan asosiy kompyuterda **"Bu qurilma botga javob beradi"**ni yoqing.
