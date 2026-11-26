@@ -419,7 +419,7 @@ const EMBEDDED_FIREBASE_CONFIG = {
   appId: "1:237200097547:web:18db862e888ddb0b2a620e"
 };
 
-const APP_VERSION = '1.1';
+const APP_VERSION = '1.2';
 const FB_VERSION = '10.12.2';
 const FB_BASE = `https://www.gstatic.com/firebasejs/${FB_VERSION}`;
 const COLS = ['services','clients','employees','orders','payments','settings'];
@@ -898,7 +898,8 @@ function fillTpl(tpl, o, c){
 const Bot = {
   polling: false, busy: false, lastPoll: null, err: null, ctrl: null,
   token(){ return (S().botToken || '').trim() },
-  isMaster(){ return LS.get('paso_bot_master') === '1' },
+  isMaster(){ return (Store.get('settings', 'botLease') || {}).device === DEVICE_ID },
+  leaseInfo(){ const L = Store.get('settings', 'botLease') || {}; return {mine: L.device === DEVICE_ID, alive: (L.until || 0) > Date.now(), by: L.by ? empName(L.by) : ''} },
   async call(method, params = {}, signal){
     const t = this.token(); if (!t) throw new Error('Bot token kiritilmagan');
     const body = new URLSearchParams();
@@ -924,10 +925,20 @@ const Bot = {
     } finally { this.busy = false }
   },
   queue(o){ Store.save('orders', {id: o.id, notify: {status: 'pending', device: DEVICE_ID, at: Date.now()}}); this.processQueue() },
+  // PASO ochiq turgan bitta qurilma "navbatchi" bo'ladi va botga javob beradi (ijara Firestore'da, 60 soniya)
   syncPolling(){
-    const want = this.isMaster() && !!this.token();
-    if (want && !this.polling) { this.polling = true; this.loop() }
-    if (!want && this.polling) { this.polling = false; this.ctrl?.abort() }
+    if (this._lt) return;
+    this._lt = setInterval(() => this.tick(), 20000);
+    setTimeout(() => this.tick(), 1500);
+  },
+  tick(){
+    const ok = !!this.token() && Store.ready && !!Session.user && !LS.get('paso_bot_off');
+    const L = Store.get('settings', 'botLease') || {}, now = Date.now();
+    const canTake = ok && (L.device === DEVICE_ID || !(L.until > now));
+    if (canTake) {
+      if (L.device !== DEVICE_ID || (L.until || 0) - now < 40000) Store.save('settings', {id: 'botLease', device: DEVICE_ID, by: Session.id || '', until: now + 60000});
+      if (!this.polling) { this.polling = true; this.err = null; this.loop() }
+    } else if (this.polling) { this.polling = false; this.ctrl?.abort() }
   },
   async loop(){
     while (this.polling) {
@@ -940,7 +951,9 @@ const Bot = {
         for (const u of ups) { LS.set('paso_bot_offset', String(u.update_id + 1)); try { await this.handle(u) } catch (e) { console.error('bot', e) } }
       } catch (e) {
         if (!this.polling) break;
-        this.err = e.message; await sleep(8000);
+        this.err = e.message;
+        if (/terminated by other getUpdates|webhook is active/i.test(e.message)) { try { if (/webhook/i.test(e.message)) await this.call('deleteWebhook') } catch {} }
+        await sleep(8000);
       }
     }
   },
@@ -979,6 +992,13 @@ const Bot = {
     return this.send(chatId, `Savollar bo'lsa qo'ng'iroq qiling: ${st.phone}`, kb);
   },
 };
+const botHelpHTML = () => `<ol class="help" style="margin:0 0 10px;padding-left:18px"><li>Telegramda <a href="https://t.me/BotFather" target="_blank" rel="noopener"><b>@BotFather</b></a> chatini oching: <b>/mybots</b> → <b>@paso_xizmat_bot</b> → <b>API Token</b> (yoki bot yaratilgandagi "Done! Congratulations…" xabari).</li><li>Kelgan tokenni (<span class="code">123456789:AAE…</span>) nusxalab shu yerga qo'ying va <b>Ulash</b>ni bosing.</li></ol>`;
+function botStatusHTML(){
+  const L = Bot.leaseInfo();
+  const state1 = Bot.polling ? (Bot.err ? `<span class="tag bad">Xato: ${esc(Bot.err)}</span>` : `<span class="tag good">${I.check} Bot ishlayapti${Bot.lastPoll ? ' · ' + fmtTime(Bot.lastPoll) : ''}</span>`)
+    : L.alive ? `<span class="tag good">${I.check} Bot ishlayapti (boshqa qurilma${L.by ? ': ' + esc(L.by) : ''})</span>` : `<span class="tag warn">Kutilmoqda…</span>`;
+  return `<div class="row-gap">${state1}</div><p class="help" style="margin:6px 0 0">Bot mijozlarga javobni PASO ochiq turgan qurilma orqali beradi (telefon yoki kompyuter). "Tayyor" xabarlari esa buyurtmani tayyor qilgan qurilmadan darhol ketadi.</p>`;
+}
 const botLink = c => S().botUsername ? `https://t.me/${S().botUsername}?start=c_${c.id}` : '';
 const smsHref = (phone, text) => `sms:${normPhone(phone)}?&body=${encodeURIComponent(text)}`;
 
@@ -1043,7 +1063,7 @@ const state = {
   screen: '', view: LS.get('paso_view') || '', boardTab: 'qabul',
   of: {tab: 'faol', q: '', st: '', emp: '', from: '', to: '', limit: 80},
   cf: {f: 'all', q: ''}, kp: 'oy', wk: 'kutmoqda', sd: todayKey(), sm: 'hajm',
-  loginEmp: null, pin: '', shellFor: null, splashUntil: 0, splashShown: false,
+  loginEmp: null, pin: '', shellFor: null, splashUntil: 0, splashShown: false, botTok: '',
 };
 let _raf = 0;
 function scheduleRender(){ if (_raf) return; _raf = requestAnimationFrame(() => { _raf = 0; render() }) }
@@ -1221,7 +1241,10 @@ VIEWS.bugun = () => {
   const debtTotal = Store.all('clients').reduce((s, c) => s + clientDebt(c.id), 0);
   const unassigned = workItems().filter(({o, it}) => !it.empId && it.st !== 'tayyor' && ['qabul', 'jarayon'].includes(o.status)).length;
   const colHTML = (k, title) => `<div class="bcol ${state.boardTab === k ? 'on' : ''}"><div class="bcol-h">${statusPill(k)}<span class="cnt">${cols[k].length} ta</span></div>${cols[k].length ? cols[k].map(ocard).join('') : `<div class="card">${empty('list', title)}</div>`}</div>`;
-  return `<div class="muted" style="margin:2px 2px 10px;font-weight:600">${longDay(tk)}</div>
+  const botCard = !Bot.token() ? `<div class="card" style="margin-bottom:12px;border-color:var(--gold)"><div class="card-h"><h3>${I.send} Telegram botni ulang</h3><span class="tag warn">Ulanmagan</span></div>
+    <p class="help" style="margin:0 0 8px">Bot ulanmaguncha mijozlarga "buyurtma tayyor" xabari bormaydi va bot /start'ga javob bermaydi.</p>${botHelpHTML()}
+    <div class="row-gap"><input class="inp" style="flex:1;min-width:200px" type="password" id="bot-tok-q" data-bind="botTok" value="${esc(state.botTok || '')}" placeholder="123456789:AAE…" autocomplete="off"><button class="btn pri" data-act="bot-connect">Ulash</button></div></div>` : '';
+  return `${botCard}<div class="muted" style="margin:2px 2px 10px;font-weight:600">${longDay(tk)}</div>
   <div class="stats">
     <div class="stat hl"><div class="k">Bugun qabul qilindi</div><div class="v num">${today.length} ta</div><div class="s num">${money(qty)} juft</div></div>
     <button class="stat" data-act="board" data-k="jarayon"><div class="k">Jarayonda</div><div class="v num">${cols.jarayon.length + cols.qabul.length} ta</div><div class="s">${cols.qabul.length} ta navbatda</div></button>
@@ -1405,9 +1428,9 @@ VIEWS.sozlamalar = () => {
     <label class="fld"><span>Doimiy mijoz: nechta buyurtmadan</span><input class="inp" type="number" min="1" data-set="regularThreshold" value="${+st.regularThreshold || 3}"></label>
   </div></div>
   <div class="card"><div class="card-h"><h3>Telegram bot</h3>${st.botUsername ? `<span class="tag good">@${esc(st.botUsername)}</span>` : '<span class="tag">Ulanmagan</span>'}</div>
-    <p class="help" style="margin-top:0">Bot yaratilgan: <b>@paso_xizmat_bot</b>. 1) Telegramda <b>@BotFather</b> chatini oching va "Done! Congratulations…" xabaridagi tokenni nusxalang. 2) Shu yerga qo'yib "Tekshirish"ni bosing. 3) Doim yoniq turadigan asosiy kompyuterda "Bu qurilma botga javob beradi"ni yoqing — mijozlar botga ulanadi. Buyurtma tayyor bo'lganda mijozga summasi bilan xabar boradi.</p>
-    <div class="row-gap"><input class="inp" style="flex:1;min-width:220px" type="password" id="bot-token" value="${esc(st.botToken)}" placeholder="123456789:AA…" autocomplete="off"><button class="btn" data-act="bot-test">Tekshirish</button></div>
-    <div class="row-gap" style="margin-top:12px"><label class="switch"><input type="checkbox" data-act-chg="bot-master" ${Bot.isMaster() ? 'checked' : ''}> Bu qurilma botga javob beradi (mijozlarni ulash)</label>${Bot.polling ? `<span class="tag ${Bot.err ? 'bad' : 'good'}">${Bot.err ? 'Xato: ' + esc(Bot.err) : (Bot.lastPoll ? 'Ishlayapti · ' + fmtTime(Bot.lastPoll) : 'Ishga tushmoqda…')}</span>` : ''}</div>
+    ${botHelpHTML()}
+    <div class="row-gap"><input class="inp" style="flex:1;min-width:220px" type="password" id="bot-token" value="${esc(st.botToken)}" placeholder="123456789:AA…" autocomplete="off"><button class="btn pri" data-act="bot-test">${st.botToken ? 'Qayta ulash' : 'Ulash'}</button></div>
+    ${st.botToken ? `<div class="box" style="margin-top:12px">${botStatusHTML()}<label class="switch" style="margin-top:8px"><input type="checkbox" data-act-chg="bot-off" ${LS.get('paso_bot_off') ? '' : 'checked'}> Shu qurilma ham botga javob bera oladi</label></div>` : ''}
     <label class="fld" style="margin-top:12px"><span>"Tayyor" xabari shabloni</span><textarea class="inp" rows="9" data-set="template">${esc(st.template)}</textarea></label>
     <div class="help">O'zgaruvchilar: <span class="code">{mijoz}</span> <span class="code">{raqam}</span> <span class="code">{sana}</span> <span class="code">{xizmatlar}</span> <span class="code">{juft}</span> <span class="code">{jami}</span> <span class="code">{tolangan}</span> <span class="code">{qoldiq}</span> <span class="code">{qarz}</span> <span class="code">{korxona}</span> <span class="code">{telefon}</span> · <a href="#" data-act="tpl-reset">Asl holatiga qaytarish</a></div>
   </div>
@@ -1861,12 +1884,8 @@ const ACT = {
   'emp-edit': el => { if (modals.length) closeModal(); openEmpForm(Store.get('employees', el.dataset.id)) },
   'my-pin': openPinChange,
   'svc-add': () => Store.save('services', {name: 'Yangi xizmat', unit: 'juft', price: 0, priceRegular: 0, active: true, order: services(true).length}),
-  'bot-test': async () => {
-    const t = $('#bot-token')?.value.trim(); if (!t) return toast('Tokenni kiriting', 'bad');
-    saveSettings({botToken: t});
-    try { const me = await Bot.call('getMe'); saveSettings({botUsername: me.username}); toast(`Bot ulandi: @${me.username}`, 'good') }
-    catch (e) { toast('Bot xatosi: ' + e.message, 'bad') }
-  },
+  'bot-test': () => botConnect(($('#bot-token')?.value || '').trim()),
+  'bot-connect': () => botConnect((state.botTok || '').trim()),
   'tpl-reset': () => saveSettings({template: DEFAULT_TPL}),
   'fb-connect': openFbConnect,
   'fb-link': () => { const cfg = getFbConfig(); const url = location.origin + location.pathname + '#fb=' + btoa(unescape(encodeURIComponent(JSON.stringify(cfg)))); copyText(url) },
@@ -1877,6 +1896,20 @@ const ACT = {
   'bk-import': () => { const i = document.createElement('input'); i.type = 'file'; i.accept = '.json,application/json'; i.onchange = async () => { try { const d = JSON.parse(await i.files[0].text()); if (d.app !== 'PASO') throw new Error('PASO zaxira fayli emas'); if (await confirmBox(`${Backup.count(d)} ta yozuvli zaxiradan tiklansinmi?`, {ok: 'Tiklash'})) toast(`${Backup.restore(d)} ta yozuv tiklandi`, 'good') } catch (e) { toast('Xato: ' + e.message, 'bad') } }; i.click() },
   'bk-list': openSnapshots,
 };
+async function botConnect(t){
+  t = t.replace(/\s+/g, '');
+  if (!/^\d{6,}:[A-Za-z0-9_-]{30,}$/.test(t)) return toast("Token noto'g'ri ko'rinishda. U 123456789:AAE… shaklida bo'ladi", 'bad');
+  const prev = S().botToken;
+  saveSettings({botToken: t});
+  try {
+    const me = await Bot.call('getMe');
+    await Bot.call('deleteWebhook').catch(() => {});
+    await Bot.call('setMyCommands', {commands: [{command: 'start', description: 'Boshlash / ulanish'}]}).catch(() => {});
+    saveSettings({botUsername: me.username}); state.botTok = '';
+    LS.del('paso_bot_off'); Bot.tick();
+    toast(`Bot ulandi: @${me.username} ✓`, 'good');
+  } catch (e) { saveSettings({botToken: prev || ''}); toast('Bot ulanmadi: ' + e.message, 'bad') }
+}
 function go(view){ state.view = view; LS.set('paso_view', view); while (modals.length) closeModal(); window.scrollTo(0, 0); render() }
 document.addEventListener('click', e => {
   const nav = e.target.closest('[data-nav]');
@@ -1898,8 +1931,8 @@ document.addEventListener('change', e => {
   if (t.dataset.bind && (t.type === 'date' || t.tagName === 'SELECT')) { setPath(t.dataset.bind, t.value || (t.dataset.bind === 'sd' ? todayKey() : '')); renderView(); return }
   if (t.dataset.set) { const k = t.dataset.set; saveSettings({[k]: k === 'regularThreshold' ? Math.max(1, +t.value || 3) : t.value}); toast('Saqlandi'); return }
   if (t.dataset.svc) { const k = t.dataset.k; Store.save('services', {id: t.dataset.svc, [k]: k === 'active' ? t.checked : (k === 'name' ? t.value.trim() : Math.max(0, +t.value || 0))}); toast('Saqlandi'); return }
-  if (t.id === 'bot-token') { saveSettings({botToken: t.value.trim()}); return }
-  if (t.dataset.actChg === 'bot-master') { LS.set('paso_bot_master', t.checked ? '1' : '0'); Bot.syncPolling(); toast(t.checked ? 'Bu qurilma botga javob beradi' : "O'chirildi"); scheduleRender(); return }
+
+  if (t.dataset.actChg === 'bot-off') { t.checked ? LS.del('paso_bot_off') : LS.set('paso_bot_off', '1'); Bot.tick(); scheduleRender(); return }
   if (t.dataset.actChg === 'item-emp') { setItemEmp(t.dataset.id, t.dataset.k, t.value); toast('Usta biriktirildi'); return }
 });
 document.addEventListener('keydown', e => { if (e.key === 'Escape' && modals.length) closeModal() });
