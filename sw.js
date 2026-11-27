@@ -1,5 +1,5 @@
 // PASO — offline kesh (service worker)
-const CACHE = 'paso-v1.2';
+const CACHE = 'paso-v1.3';
 const FB = 'https://www.gstatic.com/firebasejs/10.12.2/';
 const CORE = ['./', './index.html', './manifest.webmanifest', './icon-192.png', './icon-512.png', './apple-touch-icon.png',
   ...['latin', 'cyrillic'].flatMap(s => [600, 700].map(w => `./fonts/montserrat-${s}-${w}-normal.woff2`))];

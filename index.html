@@ -43,6 +43,8 @@ html,body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.45 -apple-s
 body.noscroll{overflow:hidden}
 button,input,select,textarea{font:inherit;color:inherit}
 button{cursor:pointer}
+button,a,input,select,label,.row,.ocard,.tcard{touch-action:manipulation}
+.list>.row{content-visibility:auto;contain-intrinsic-size:auto 60px}
 a{color:inherit}
 h1,h2,h3,h4{margin:0;letter-spacing:-.01em;line-height:1.2;font-family:var(--head);font-weight:700}
 h2{font-size:19px}h3{font-size:16px}
@@ -130,7 +132,7 @@ select.inp{padding-right:8px}
 .side-foot .row-t{color:#fff}.side-foot .muted{color:#9a9a9a}.side-foot .icon-btn{color:#bdbdbd}.side-foot .icon-btn:hover{background:rgba(255,255,255,.08)}
 .side-foot .av{background:rgba(202,147,65,.2);color:var(--side-on)}
 .main{margin-left:var(--side);min-height:100vh}
-.top{position:sticky;top:0;z-index:4;display:flex;align-items:center;gap:10px;padding:12px 24px;background:color-mix(in srgb,var(--bg) 88%,transparent);backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px);border-bottom:1px solid transparent}
+.top{position:sticky;top:0;z-index:4;display:flex;align-items:center;gap:10px;padding:12px 24px;background:var(--bg);border-bottom:1px solid transparent}
 .top h1{font-size:21px}
 .top .m-brand{display:none;color:var(--gold)}
 .m-brand .mk{height:30px;width:auto;display:block}
@@ -335,10 +337,10 @@ button.stat{text-align:left;cursor:pointer}
 .lg-l{fill:var(--logo-ink)}
 .side .lg-l{fill:#fff}
 .lg-sole{transform-box:fill-box;transform-origin:50% 92%}
-.anim .lg-sole{fill-opacity:0;stroke:var(--gold);stroke-width:2.4;stroke-dasharray:1;stroke-dashoffset:1;animation:lgDraw 1.05s cubic-bezier(.6,0,.3,1) .1s forwards,lgFill .45s ease-out .95s forwards,lgStep .7s ease-in-out 1.5s}
-.anim .lg-l{opacity:0;transform:translateY(12%);animation:lgRise .55s cubic-bezier(.2,.8,.2,1) forwards}
-.anim .l0{animation-delay:.05s}.anim .l1{animation-delay:.16s}.anim .l2{animation-delay:.27s}.anim .l3{animation-delay:.38s}
-.anim .lg-tag{clip-path:inset(0 100% 0 0);animation:lgReveal .7s ease-out 1.1s forwards}
+.anim .lg-sole{fill-opacity:0;stroke:var(--gold);stroke-width:2.4;stroke-dasharray:1;stroke-dashoffset:1;animation:lgDraw .75s cubic-bezier(.6,0,.3,1) .05s forwards,lgFill .3s ease-out .7s forwards,lgStep .6s ease-in-out 1.05s}
+.anim .lg-l{opacity:0;transform:translateY(12%);animation:lgRise .42s cubic-bezier(.2,.8,.2,1) forwards}
+.anim .l0{animation-delay:.02s}.anim .l1{animation-delay:.09s}.anim .l2{animation-delay:.16s}.anim .l3{animation-delay:.23s}
+.anim .lg-tag{clip-path:inset(0 100% 0 0);animation:lgReveal .45s ease-out .72s forwards}
 @keyframes lgDraw{to{stroke-dashoffset:0}}
 @keyframes lgFill{to{fill-opacity:1;stroke-width:0}}
 @keyframes lgRise{to{opacity:1;transform:none}}
@@ -419,7 +421,7 @@ const EMBEDDED_FIREBASE_CONFIG = {
   appId: "1:237200097547:web:18db862e888ddb0b2a620e"
 };
 
-const APP_VERSION = '1.2';
+const APP_VERSION = '1.3';
 const FB_VERSION = '10.12.2';
 const FB_BASE = `https://www.gstatic.com/firebasejs/${FB_VERSION}`;
 const COLS = ['services','clients','employees','orders','payments','settings'];
@@ -483,7 +485,8 @@ const money = n => { n = Math.round(+n || 0); const s = Math.abs(n).toString().r
 const som = n => money(n) + " so'm";
 const shortNum = v => v >= 1e6 ? (Math.round(v/1e5)/10).toString().replace('.', ',') + ' mln' : v >= 1e3 ? Math.round(v/1e3) + ' ming' : String(Math.round(v));
 const pad = n => String(n).padStart(2, '0');
-const dayKey = ts => { const d = new Date(ts); return `${d.getFullYear()}-${pad(d.getMonth()+1)}-${pad(d.getDate())}` };
+const _dk = new Map();
+const dayKey = ts => { const b = Math.floor(ts / 9e5); let k = _dk.get(b); if (k === undefined) { const d = new Date(ts); k = `${d.getFullYear()}-${pad(d.getMonth()+1)}-${pad(d.getDate())}`; if (_dk.size > 50000) _dk.clear(); _dk.set(b, k) } return k };
 const todayKey = () => dayKey(Date.now());
 const keyToDate = k => { const [y,m,d] = k.split('-').map(Number); return new Date(y, m-1, d) };
 const addDays = (k, n) => { const d = keyToDate(k); d.setDate(d.getDate() + n); return dayKey(d) };
@@ -584,15 +587,16 @@ const Store = {
   cloudError: null, fb: null, projectId: null, unsubs: [], listenErr: null,
   all(col){ const out = []; for (const d of this.data[col].values()) if (!d.deleted) out.push(d); return out },
   get(col, id){ return id ? this.data[col].get(id) : undefined },
-  save(col, patch){
+  save(col, patch, opt = {}){
     if (!patch.id) patch.id = uid();
     const now = Date.now(), prev = this.data[col].get(patch.id);
     const p = {...patch, updatedAt: now, updatedBy: Session.id || null};
     if (!prev) p.createdAt = p.createdAt || now;
     const merged = {...(prev || {}), ...p};
-    this.data[col].set(p.id, merged); this.ver++;
+    for (const k of ['prog', 'asg']) if (p[k] && prev && prev[k]) merged[k] = {...prev[k], ...p[k]};   // xarita maydonlari birlashtiriladi
+    this.data[col].set(p.id, merged);
     this.write(col, p.id, this.mode === 'cloud' ? p : merged);
-    scheduleRender(); Backup.soon();
+    if (!opt.silent) { this.ver++; scheduleRender(); Backup.soon() }
     return merged;
   },
   remove(col, id){ return this.save(col, {id, deleted: true, deletedAt: Date.now()}) },
@@ -645,17 +649,21 @@ const Store = {
     this.unsubs.forEach(u => u()); this.unsubs = []; this.listenErr = null; this.cloudError = null;
     for (const col of COLS) {
       const un = fs.onSnapshot(fs.collection(db, col), {includeMetadataChanges: true}, snap => {
+        let real = false;
         for (const ch of snap.docChanges()) {
           if (ch.type === 'removed') this.data[col].delete(ch.doc.id);
           else this.data[col].set(ch.doc.id, {...ch.doc.data(), id: ch.doc.id});
+          if (!(col === 'settings' && ch.doc.id === 'botLease')) real = true;
         }
+        const first = !this.loaded.has(col), wasSynced = this.synced.has(col), wasReady = this.ready;
         this.loaded.add(col);
         if (!snap.metadata.fromCache) this.synced.add(col);
         if (snap.metadata.hasPendingWrites) this.pending.add(col); else this.pending.delete(col);
-        this.ver++;
+        if (real) this.ver++;
         if (!this.ready && this.loaded.size === COLS.length) this.ready = true;
         if (this.ready && this.synced.size === COLS.length) Migrate.auto();
-        scheduleRender();
+        // faqat haqiqiy o'zgarishda to'liq qayta chizish; sinxron belgisi uchun yengil yangilash
+        if (real || first || !wasReady || wasSynced !== this.synced.has(col)) scheduleRender(); else scheduleChrome();
       }, err => {
         console.error(col, err); this.listenErr = err;
         this.cloudError = err.code === 'permission-denied' ? "Serverga ruxsat yo'q: Firebase'da Anonymous kirish va Firestore qoidalarini tekshiring" : (err.code || err.message);
@@ -691,7 +699,11 @@ const Migrate = {
 /* ===================== backups ===================== */
 const Backup = {
   t: null,
-  soon(){ clearTimeout(this.t); this.t = setTimeout(() => this.auto(), 20000) },
+  soon(){
+    if (this.t) return;
+    const wait = Math.max(30000, 600000 - (Date.now() - (+LS.get('paso_last_backup') || 0)));
+    this.t = setTimeout(() => { this.t = 0; (window.requestIdleCallback || setTimeout)(() => this.auto()) }, wait);
+  },
   dump(){ const data = {}; for (const c of COLS) data[c] = [...Store.data[c].values()]; return {app: 'PASO', v: APP_VERSION, at: Date.now(), mode: Store.mode, data} },
   count(d){ return COLS.reduce((s, c) => s + (d.data?.[c]?.length || 0), 0) },
   async auto(){
@@ -734,26 +746,82 @@ function saveSettings(p){ Store.save('settings', {id: 'main', ...p}) }
 const services = (all = false) => Store.all('services').filter(s => all || s.active !== false).sort((a, b) => (a.order ?? 99) - (b.order ?? 99) || a.name.localeCompare(b.name));
 const employees = (all = false) => Store.all('employees').filter(e => all || e.active !== false).sort((a, b) => (a.role === 'admin' ? 0 : 1) - (b.role === 'admin' ? 0 : 1) || a.name.localeCompare(b.name));
 const empName = id => { const e = id && Store.get('employees', id); return e ? e.name : '' };
-const empTitle = e => e ? (e.title || titleFromSkills(e.skills) || (e.role === 'admin' ? 'Administrator' : 'Usta')) : '';
+const empTitle = e => e ? (e.title || titleFromSkills(e.skills) || (e.role === 'admin' ? 'Administrator' : 'Hodim')) : '';
+const FINAL = ['topshirildi', 'bekor'];
+// Buyurtmaning amaldagi holati: xizmatlar progressi `prog`/`asg` xaritalarida turadi —
+// bir nechta hodim bir vaqtda (hatto offline) belgilasa ham hech biri yo'qolmaydi.
+function effOrder(o){
+  const prog = o.prog, asg = o.asg, src = o.items || [];
+  const items = (!prog && !asg && src.every(it => it.st)) ? src : src.map(it => {
+    const p = prog && prog[it.k], r = {...it};
+    if (p) { r.st = p.st || r.st; r.startedAt = p.startedAt || undefined; r.doneAt = p.doneAt || undefined }
+    if (asg && asg[it.k] != null) r.empId = asg[it.k];
+    if (!r.st) r.st = 'kutmoqda';
+    return r;
+  });
+  let status = o.status || 'qabul', readyAt = o.readyAt, startedAt = o.startedAt;
+  if (!FINAL.includes(status)) {
+    const all = items.length > 0 && items.every(i => i.st === 'tayyor');
+    status = all ? 'tayyor' : items.some(i => i.st !== 'kutmoqda') ? 'jarayon' : 'qabul';
+  }
+  let maxDone = 0, minStart = 0;
+  for (const i of items) { if (i.doneAt > maxDone) maxDone = i.doneAt; if (i.startedAt && (!minStart || i.startedAt < minStart)) minStart = i.startedAt }
+  if ((status === 'tayyor' || status === 'topshirildi') && maxDone) readyAt = maxDone;
+  if (status === 'tayyor' && !readyAt) readyAt = o.updatedAt || o.createdAt;
+  if (minStart) startedAt = minStart;
+  return {...o, day: o.day || dayKey(o.createdAt), items, status, readyAt, startedAt};
+}
 let _D = null, _Dv = -1;
 function derive(){
   if (_Dv === Store.ver && _D) return _D;
-  const orders = Store.all('orders'), pays = Store.all('payments');
-  const paidByOrder = new Map(), payByClient = new Map(), ordersByClient = new Map(), totalByClient = new Map();
-  for (const p of pays) { const a = +p.amount || 0; if (p.orderId) paidByOrder.set(p.orderId, (paidByOrder.get(p.orderId) || 0) + a); payByClient.set(p.clientId, (payByClient.get(p.clientId) || 0) + a) }
-  for (const o of orders) {
-    o.day = o.day || dayKey(o.createdAt);
-    if (!ordersByClient.has(o.clientId)) ordersByClient.set(o.clientId, []);
-    ordersByClient.get(o.clientId).push(o);
-    if (o.status !== 'bekor') totalByClient.set(o.clientId, (totalByClient.get(o.clientId) || 0) + (+o.total || 0));
-  }
+  const orders = Store.all('orders').map(effOrder), pays = Store.all('payments');
+  const byId = new Map(orders.map(o => [o.id, o]));
   orders.sort((a, b) => b.createdAt - a.createdAt);
-  for (const arr of ordersByClient.values()) arr.sort((a, b) => b.createdAt - a.createdAt);
   pays.sort((a, b) => (b.at || 0) - (a.at || 0));
-  _D = {orders, pays, paidByOrder, payByClient, ordersByClient, totalByClient}; _Dv = Store.ver;
+  const push = (m, k, v) => { let x = m.get(k); if (!x) m.set(k, x = []); x.push(v) };
+  const add = (m, k, v) => m.set(k, (m.get(k) || 0) + v);
+  const ordersByClient = new Map(), totalByClient = new Map(), payByClient = new Map(), direct = new Map(), credit = new Map();
+  for (const o of orders) { push(ordersByClient, o.clientId, o); if (o.status !== 'bekor') add(totalByClient, o.clientId, +o.total || 0) }
+  for (const p of pays) {
+    const a = +p.amount || 0, o = p.orderId && byId.get(p.orderId);
+    add(payByClient, p.clientId, a);
+    if (o && o.status !== 'bekor' && o.clientId === p.clientId) add(direct, o.id, a);
+    else add(credit, p.clientId, a);   // avans, bekor qilingan yoki o'chirilgan buyurtma to'lovi
+  }
+  // To'lovlarni taqsimlash: buyurtmaga to'g'ridan-to'g'ri to'lov (jamidan oshmaydi),
+  // ortiqcha to'lov va avans eng eski qarzdor buyurtmalarni yopadi (FIFO).
+  const paid = new Map(), fromCredit = new Map(), avans = new Map();
+  for (const [cid, list] of ordersByClient) {
+    const asc = list.filter(o => o.status !== 'bekor').sort((a, b) => a.createdAt - b.createdAt);
+    let pool = credit.get(cid) || 0;
+    for (const o of asc) { const d = direct.get(o.id) || 0, t = +o.total || 0; if (d > t) pool += d - t; paid.set(o.id, Math.min(d, t)) }
+    for (const o of asc) {
+      const need = (+o.total || 0) - paid.get(o.id);
+      if (need > 0 && pool > 0) { const take = Math.min(need, pool); pool -= take; paid.set(o.id, paid.get(o.id) + take); fromCredit.set(o.id, take) }
+    }
+    if (pool > 0) avans.set(cid, pool);
+  }
+  for (const [cid, a] of credit) if (!ordersByClient.has(cid) && a > 0) avans.set(cid, a);
+  // Statistika va KPI uchun indekslar
+  const ordersByDay = new Map(), paysByDay = new Map(), doneByDay = new Map(), doneByEmp = new Map(), readyByDay = new Map(), delivByDay = new Map(), clientsByDay = new Map(), work = [];
+  for (const o of orders) {
+    push(ordersByDay, o.day, o);
+    if (o.status === 'bekor') continue;
+    if (o.readyAt && (o.status === 'tayyor' || o.status === 'topshirildi')) add(readyByDay, dayKey(o.readyAt), 1);
+    if (o.status === 'topshirildi' && o.deliveredAt) add(delivByDay, dayKey(o.deliveredAt), 1);
+    for (const it of o.items) {
+      work.push({o, it});
+      if (it.st === 'tayyor' && it.doneAt) { const rec = {o, it, d: dayKey(it.doneAt)}; push(doneByDay, rec.d, rec); push(doneByEmp, it.empId || '', rec) }
+    }
+  }
+  for (const p of pays) push(paysByDay, p.date || dayKey(p.at), p);
+  for (const c of Store.all('clients')) add(clientsByDay, dayKey(c.createdAt), 1);
+  _D = {orders, pays, byId, ordersByClient, totalByClient, payByClient, direct, paid, fromCredit, avans, ordersByDay, paysByDay, doneByDay, doneByEmp, readyByDay, delivByDay, clientsByDay, work, stats: new Map()};
+  _Dv = Store.ver;
   return _D;
 }
-const paidOf = o => derive().paidByOrder.get(o.id) || 0;
+const getOrder = id => id ? derive().byId.get(id) : undefined;
+const paidOf = o => derive().paid.get(o.id) || 0;
 const remaining = o => o.status === 'bekor' ? 0 : Math.max(0, (+o.total || 0) - paidOf(o));
 const clientBalance = id => { const D = derive(); return (D.totalByClient.get(id) || 0) - (D.payByClient.get(id) || 0) };
 const clientDebt = id => Math.max(0, clientBalance(id));
@@ -785,15 +853,11 @@ function periodRange(p){
 }
 function kpiFor(empId, from, to){
   const r = {qty: 0, sum: 0, items: 0, orders: new Set(), bySvc: new Map(), byDay: new Map()};
-  for (const o of derive().orders) {
-    if (o.status === 'bekor') continue;
-    for (const it of (o.items || [])) {
-      if (it.empId !== empId || it.st !== 'tayyor' || !it.doneAt) continue;
-      const k = dayKey(it.doneAt); if (k < from || k > to) continue;
-      r.qty += +it.qty || 0; r.sum += +it.sum || 0; r.items++; r.orders.add(o.id);
-      r.bySvc.set(it.name, (r.bySvc.get(it.name) || 0) + (+it.qty || 0));
-      r.byDay.set(k, (r.byDay.get(k) || 0) + (+it.qty || 0));
-    }
+  for (const {o, it, d} of (derive().doneByEmp.get(empId) || [])) {
+    if (d < from || d > to) continue;
+    r.qty += +it.qty || 0; r.sum += +it.sum || 0; r.items++; r.orders.add(o.id);
+    r.bySvc.set(it.name, (r.bySvc.get(it.name) || 0) + (+it.qty || 0));
+    r.byDay.set(d, (r.byDay.get(d) || 0) + (+it.qty || 0));
   }
   return r;
 }
@@ -804,63 +868,56 @@ function kpiTarget(e, p){
   return m || d * 26;
 }
 const progCls = pct => pct >= 90 ? '' : pct >= 50 ? 'mid' : 'low';
-function workItems(){ // flat list of all order items with context
-  const out = [];
-  for (const o of derive().orders) {
-    if (o.status === 'bekor') continue;
-    (o.items || []).forEach(it => out.push({o, it}));
-  }
-  return out;
-}
+const workItems = () => derive().work;
 
 /* ===================== order status logic ===================== */
-function statusPatch(order, st){
-  const p = {status: st, history: [...(order.history || []), {st, at: Date.now(), by: Session.id}]};
-  const k = {jarayon: 'startedAt', tayyor: 'readyAt', topshirildi: 'deliveredAt', bekor: 'cancelledAt'}[st];
-  if (k) p[k] = Date.now();
-  if (st === 'tayyor' && order.notify?.status !== 'sent') { const c = Store.get('clients', order.clientId); p.notify = c?.tgChatId ? {status: 'pending', device: DEVICE_ID, at: Date.now()} : {status: 'nochat', at: Date.now()} }
-  return p;
-}
+function notifyInit(o){ const c = Store.get('clients', o.clientId); return c?.tgChatId ? {status: 'pending', device: DEVICE_ID, at: Date.now()} : {status: 'nochat', at: Date.now()} }
 function readyToast(o){ const c = Store.get('clients', o.clientId); toast(c?.tgChatId && Bot.token() ? `№${o.no} tayyor — mijozga xabar yuborilmoqda` : `№${o.no} tayyor. Mijoz botga ulanmagan — buyurtma ichidan SMS yuborish mumkin`, 'good') }
-function applyItems(order, items){
-  const patch = {id: order.id, items};
-  if (!['topshirildi', 'bekor'].includes(order.status)) {
-    const all = items.length > 0 && items.every(i => i.st === 'tayyor');
-    const any = items.some(i => i.st === 'jarayon' || i.st === 'tayyor');
-    const ns = all ? 'tayyor' : any ? 'jarayon' : 'qabul';
-    if (ns !== order.status) Object.assign(patch, statusPatch(order, ns));
-  }
-  Store.save('orders', patch);
-  if (patch.status === 'tayyor') { readyToast(order); Bot.processQueue() }
+// Progress o'zgargach: buyurtma to'liq tayyor bo'lsa, mijozga xabarni bir marta navbatga qo'yish
+function afterProgress(id, prevStatus){
+  const o = getOrder(id), raw = Store.get('orders', id); if (!o) return;
+  if (raw && !FINAL.includes(raw.status) && raw.status !== o.status) Store.save('orders', {id, status: o.status}, {silent: true});   // bazada ham o'qiladigan holat
+  if (o.status !== 'tayyor' || prevStatus === 'tayyor') return;
+  if (!o.notify) Store.save('orders', {id, notify: notifyInit(o)});
+  readyToast(o); Bot.processQueue();
+}
+// Boshqa qurilmalar bir vaqtda belgilagan bo'lsa ham "tayyor" xabari tushib qolmasligi uchun
+function reconcileNotify(){
+  if (!Store.ready || !Session.user) return;
+  const L = Bot.leaseInfo(); if (!(L.mine || (!L.alive && Session.isAdmin()))) return;
+  for (const o of derive().orders) if (o.status === 'tayyor' && !o.notify && Date.now() - (o.readyAt || 0) > 15000) Store.save('orders', {id: o.id, notify: notifyInit(o)});
+}
+function progEntry(it, st){
+  const now = Date.now(), e = {st, by: Session.id || '', at: now};
+  if (st === 'kutmoqda') { e.startedAt = null; e.doneAt = null }
+  if (st === 'jarayon') { e.startedAt = it.startedAt || now; e.doneAt = null }
+  if (st === 'tayyor') { e.startedAt = it.startedAt || now; e.doneAt = (it.st === 'tayyor' && it.doneAt) ? it.doneAt : now }
+  return e;
 }
 function setItemStatus(orderId, key, st){
-  const o = Store.get('orders', orderId); if (!o) return;
-  const now = Date.now();
-  const items = (o.items || []).map(it => {
-    if (it.k !== key) return it;
-    const n = {...it, st};
-    if (st === 'jarayon') { n.startedAt = it.startedAt || now; delete n.doneAt }
-    if (st === 'tayyor') { n.doneAt = now; n.startedAt = it.startedAt || now; if (!n.empId && Session.user && !Session.isAdmin()) n.empId = Session.id }
-    if (st === 'kutmoqda') { delete n.doneAt; delete n.startedAt }
-    return n;
-  });
-  applyItems(o, items);
-}
-function setItemEmp(orderId, key, empId){
-  const o = Store.get('orders', orderId); if (!o) return;
-  Store.save('orders', {id: o.id, items: (o.items || []).map(it => it.k === key ? {...it, empId} : it)});
-}
-function changeStatus(order, st){
-  const now = Date.now();
-  let items = order.items || [];
-  if (st === 'tayyor' || st === 'topshirildi') items = items.map(i => i.st === 'tayyor' ? i : {...i, st: 'tayyor', startedAt: i.startedAt || now, doneAt: now});
-  else if (st === 'jarayon') items = items.map(i => (!i.st || i.st === 'kutmoqda') ? {...i, st: 'jarayon', startedAt: now} : i);
-  else if (st === 'qabul') items = items.map(i => { const n = {...i, st: 'kutmoqda'}; delete n.startedAt; delete n.doneAt; return n });
-  const patch = {id: order.id, items, ...statusPatch(order, st)};
-  if (st === 'topshirildi' && !order.readyAt) patch.readyAt = now;
+  const o = getOrder(orderId); if (!o) return;
+  const it = o.items.find(i => i.k === key); if (!it) return;
+  const patch = {id: o.id, prog: {[key]: progEntry(it, st)}};
+  if (st === 'tayyor' && !it.empId && Session.user && !Session.isAdmin()) patch.asg = {[key]: Session.id};
   Store.save('orders', patch);
-  if (st === 'tayyor') { readyToast(order); Bot.processQueue() }
-  if (st === 'topshirildi') { const o = Store.get('orders', order.id); const rem = remaining(o); toast(`№${order.no} topshirildi`, 'good'); if (rem > 0) openPayment({clientId: o.clientId, orderId: o.id, deliver: true}) }
+  afterProgress(o.id, o.status);
+}
+function setItemEmp(orderId, key, empId){ Store.save('orders', {id: orderId, asg: {[key]: empId || ''}}) }
+function changeStatus(order, st){
+  const o = getOrder(order.id); if (!o) return;
+  const now = Date.now(), target = st === 'topshirildi' ? 'tayyor' : st, prog = {};
+  if (['qabul', 'jarayon', 'tayyor'].includes(target)) for (const it of o.items) {
+    if (target === 'tayyor' && it.st === 'tayyor') continue;
+    if (target === 'jarayon' && it.st !== 'kutmoqda') continue;
+    prog[it.k] = progEntry(it, target === 'qabul' ? 'kutmoqda' : target);
+  }
+  const patch = {id: o.id, status: st, history: [...(o.history || []).slice(-30), {st, at: now, by: Session.id}]};
+  if (Object.keys(prog).length) patch.prog = prog;
+  if (st === 'topshirildi') patch.deliveredAt = now;
+  if (st === 'bekor') patch.cancelledAt = now;
+  Store.save('orders', patch);
+  if (st === 'tayyor') afterProgress(o.id, o.status);
+  if (st === 'topshirildi') { const o2 = getOrder(o.id); toast(`№${o.no} topshirildi`, 'good'); if (remaining(o2) > 0) openPayment({clientId: o2.clientId, orderId: o2.id, deliver: true}) }
 }
 
 /* ===================== payments ===================== */
@@ -868,7 +925,7 @@ function addPayment({clientId, orderId, amount, method, note}){
   amount = Math.round(+amount || 0); if (amount <= 0) return 0;
   const base = {clientId, method: method || 'naqd', note: note || '', date: todayKey(), at: Date.now(), by: Session.id};
   if (orderId) {
-    const o = Store.get('orders', orderId), r = o ? remaining(o) : amount;
+    const o = getOrder(orderId), r = o ? remaining(o) : amount;
     if (amount <= r) { Store.save('payments', {...base, orderId, amount}); return 1 }
     if (r > 0) Store.save('payments', {...base, orderId, amount: r});
     Store.save('payments', {...base, orderId: null, amount: amount - r, note: (note ? note + ' · ' : '') + 'Avans'}); return 2;
@@ -877,7 +934,8 @@ function addPayment({clientId, orderId, amount, method, note}){
   const unpaid = clientOrders(clientId).filter(o => o.status !== 'bekor' && remaining(o) > 0).sort((a, b) => a.createdAt - b.createdAt);
   for (const o of unpaid) {
     if (left <= 0) break;
-    const a = Math.min(remaining(o), left);
+    const a = Math.min(remaining(getOrder(o.id)), left);
+    if (a <= 0) continue;
     Store.save('payments', {...base, orderId: o.id, amount: a}); left -= a; n++;
   }
   if (left > 0) { Store.save('payments', {...base, orderId: null, amount: left, note: (note ? note + ' · ' : '') + 'Avans'}); n++ }
@@ -932,11 +990,12 @@ const Bot = {
     setTimeout(() => this.tick(), 1500);
   },
   tick(){
+    try { reconcileNotify() } catch (e) { console.warn(e) }
     const ok = !!this.token() && Store.ready && !!Session.user && !LS.get('paso_bot_off');
     const L = Store.get('settings', 'botLease') || {}, now = Date.now();
     const canTake = ok && (L.device === DEVICE_ID || !(L.until > now));
     if (canTake) {
-      if (L.device !== DEVICE_ID || (L.until || 0) - now < 40000) Store.save('settings', {id: 'botLease', device: DEVICE_ID, by: Session.id || '', until: now + 60000});
+      if (L.device !== DEVICE_ID || (L.until || 0) - now < 40000) Store.save('settings', {id: 'botLease', device: DEVICE_ID, by: Session.id || '', until: now + 60000}, {silent: true});
       if (!this.polling) { this.polling = true; this.err = null; this.loop() }
     } else if (this.polling) { this.polling = false; this.ctrl?.abort() }
   },
@@ -1027,7 +1086,8 @@ function closeModal(m = modals[modals.length - 1]){
 function renderLiveModals(){
   for (const m of [...modals]) if (m.live) {
     const html = m.live(); if (html == null) { closeModal(m); continue }
-    const st = m.el.scrollTop; m.el.innerHTML = html; m.el.scrollTop = st;
+    if (m._h === html) continue;
+    const st = m.el.scrollTop; m.el.innerHTML = html; m.el.scrollTop = st; m._h = html;
   }
 }
 function confirmBox(text, {ok = 'Ha', danger = false, sub = ''} = {}){
@@ -1065,8 +1125,9 @@ const state = {
   cf: {f: 'all', q: ''}, kp: 'oy', wk: 'kutmoqda', sd: todayKey(), sm: 'hajm',
   loginEmp: null, pin: '', shellFor: null, splashUntil: 0, splashShown: false, botTok: '',
 };
-let _raf = 0;
+let _raf = 0, _rafC = 0;
 function scheduleRender(){ if (_raf) return; _raf = requestAnimationFrame(() => { _raf = 0; render() }) }
+function scheduleChrome(){ if (_rafC || _raf) return; _rafC = requestAnimationFrame(() => { _rafC = 0; if (state.screen === 'shell') renderChrome() }) }
 
 const ADMIN_NAV = [
   {id: 'bugun', label: 'Bugun', icon: 'home'},
@@ -1144,20 +1205,22 @@ function syncBadge(){
 function renderChrome(){
   $$('[data-nav]').forEach(b => b.classList.toggle('on', b.dataset.nav === state.view));
   const t = $('#v-title'); if (t) t.textContent = TITLES[state.view] || '';
-  const s = $('#sync'); if (s) s.innerHTML = syncBadge();
+  const s = $('#sync'), sb = syncBadge(); if (s && s._h !== sb) { s.innerHTML = sb; s._h = sb }
   const b = $('#banner'); if (!b) return;
   let html = '';
   if (Store.fallback) html = `<div class="banner bad">${I.cloudOff}<div><b>Serverga ulanib bo'lmadi:</b> ${esc(Store.cloudError || '')}. Ma'lumotlar vaqtincha shu qurilmada saqlanmoqda va internet qaytgach sahifani yangilasangiz serverga yuklanadi.</div></div>`;
   else if (Store.mode === 'cloud' && Store.cloudError) html = `<div class="banner bad">${I.cloudOff}<div>${esc(Store.cloudError)}</div></div>`;
   else if (Store.mode === 'local' && Session.isAdmin() && LS.get('paso_hide_local') !== '1') html = `<div class="banner info">${I.db}<div style="flex:1">Hozir ma'lumotlar <b>faqat shu qurilmada</b> saqlanmoqda. Telefon va kompyuterlarda birga ishlash uchun <a href="#" data-nav="sozlamalar">Sozlamalar → Server</a> bo'limida Firebase'ni ulang.</div><button class="icon-btn" data-act="hide-local" aria-label="Yopish">${I.x}</button></div>`;
-  if (b.innerHTML !== html) b.innerHTML = html;
+  if (b._h !== html) { b.innerHTML = html; b._h = html }
 }
 function renderView(){
   const v = $('#view'); if (!v) return;
   const ae = document.activeElement, aid = ae && ae.id && v.contains(ae) ? ae.id : null;
   let sel = null; try { if (aid && ae.selectionStart != null) sel = [ae.selectionStart, ae.selectionEnd] } catch {}
   const fn = VIEWS[state.view] || VIEWS.bugun;
-  v.innerHTML = fn();
+  const html = fn(), key = state.view + '|' + html;
+  if (v._h === key) return;
+  v.innerHTML = html; v._h = key;
   if (aid) { const el = document.getElementById(aid); if (el) { el.focus(); if (sel) try { el.setSelectionRange(...sel) } catch {} } }
 }
 
@@ -1240,7 +1303,8 @@ VIEWS.bugun = () => {
   const nf = cols.tayyor.filter(o => ['failed', 'nochat'].includes(o.notify?.status) || (o.notify?.status === 'pending' && !Bot.token()));
   const debtTotal = Store.all('clients').reduce((s, c) => s + clientDebt(c.id), 0);
   const unassigned = workItems().filter(({o, it}) => !it.empId && it.st !== 'tayyor' && ['qabul', 'jarayon'].includes(o.status)).length;
-  const colHTML = (k, title) => `<div class="bcol ${state.boardTab === k ? 'on' : ''}"><div class="bcol-h">${statusPill(k)}<span class="cnt">${cols[k].length} ta</span></div>${cols[k].length ? cols[k].map(ocard).join('') : `<div class="card">${empty('list', title)}</div>`}</div>`;
+  const MAXC = 30;
+  const colHTML = (k, title) => `<div class="bcol ${state.boardTab === k ? 'on' : ''}"><div class="bcol-h">${statusPill(k)}<span class="cnt">${cols[k].length} ta</span></div>${cols[k].length ? cols[k].slice(0, MAXC).map(ocard).join('') + (cols[k].length > MAXC ? `<button class="btn block" style="margin-top:10px" data-act="board-more" data-k="${k}">Yana ${cols[k].length - MAXC} ta — hammasini ko'rish</button>` : '') : `<div class="card">${empty('list', title)}</div>`}</div>`;
   const botCard = !Bot.token() ? `<div class="card" style="margin-bottom:12px;border-color:var(--gold)"><div class="card-h"><h3>${I.send} Telegram botni ulang</h3><span class="tag warn">Ulanmagan</span></div>
     <p class="help" style="margin:0 0 8px">Bot ulanmaguncha mijozlarga "buyurtma tayyor" xabari bormaydi va bot /start'ga javob bermaydi.</p>${botHelpHTML()}
     <div class="row-gap"><input class="inp" style="flex:1;min-width:200px" type="password" id="bot-tok-q" data-bind="botTok" value="${esc(state.botTok || '')}" placeholder="123456789:AAE…" autocomplete="off"><button class="btn pri" data-act="bot-connect">Ulash</button></div></div>` : '';
@@ -1252,7 +1316,7 @@ VIEWS.bugun = () => {
     <div class="stat"><div class="k">Bugungi tushum</div><div class="v num">${money(tushum)}</div><div class="s num">Jami nasiya: ${money(debtTotal)}</div></div>
   </div>
   ${overdue.length ? `<div class="banner warn" style="margin:12px 0 0">${I.clock}<div><b>${overdue.length} ta buyurtmaning muddati o'tgan:</b> ${overdue.map(o => `<a href="#" data-act="order-open" data-id="${o.id}">${orderLabel(o)}</a>`).join(', ')}</div></div>` : ''}
-  ${unassigned ? `<div class="banner info" style="margin:12px 0 0">${I.hand}<div><b>${unassigned} ta ish hech kimga biriktirilmagan.</b> Ustalar ularni o'z profilidan olishi yoki siz buyurtma ichida biriktirishingiz mumkin.</div></div>` : ''}
+  ${unassigned ? `<div class="banner info" style="margin:12px 0 0">${I.hand}<div><b>${unassigned} ta ish hech kimga biriktirilmagan.</b> Hodimlar ularni o'z profilidan olishi yoki siz buyurtma ichida biriktirishingiz mumkin.</div></div>` : ''}
   <div class="sec">
     <div class="seg board-tabs">${['qabul', 'jarayon', 'tayyor'].map(k => `<button class="${state.boardTab === k ? 'on' : ''}" data-act="board" data-k="${k}">${STATUS[k].short}<span class="cnt">${cols[k].length}</span></button>`).join('')}</div>
     <div class="board">${colHTML('qabul', 'Yangi buyurtma yo\'q')}${colHTML('jarayon', 'Jarayondagi ish yo\'q')}${colHTML('tayyor', 'Tayyor buyurtma yo\'q')}</div>
@@ -1287,7 +1351,7 @@ VIEWS.buyurtmalar = () => {
     <div class="seg" style="flex:none">${[['faol', 'Faol'], ['tarix', 'Tarix'], ['hammasi', 'Hammasi']].map(([k, l]) => `<button class="${f.tab === k ? 'on' : ''}" data-act="of-tab" data-k="${k}">${l}</button>`).join('')}</div></div>
   <div class="filters">
     <select class="inp sm" data-bind="of.st"><option value="">Barcha holatlar</option>${Object.entries(STATUS).map(([k, s]) => `<option value="${k}" ${f.st === k ? 'selected' : ''}>${s.label}</option>`).join('')}</select>
-    <select class="inp sm" data-bind="of.emp"><option value="">Barcha ustalar</option>${employees(true).map(e => `<option value="${e.id}" ${f.emp === e.id ? 'selected' : ''}>${esc(e.name)}</option>`).join('')}</select>
+    <select class="inp sm" data-bind="of.emp"><option value="">Barcha hodimlar</option>${employees(true).map(e => `<option value="${e.id}" ${f.emp === e.id ? 'selected' : ''}>${esc(e.name)}</option>`).join('')}</select>
     <input class="inp sm" type="date" data-bind="of.from" value="${f.from}" title="Sanadan">
     <input class="inp sm" type="date" data-bind="of.to" value="${f.to}" title="Sanagacha">
   </div>
@@ -1328,7 +1392,7 @@ VIEWS.nasiya = () => {
   <div class="sec"><div class="sec-h"><h3>Qarzdorlar</h3></div>
   ${debtors.length ? `<div class="list">${debtors.map(({c, debt, days}) => `<div class="row" data-act="client-open" data-id="${c.id}"><div class="av">${esc(initials(c.name))}</div><div class="row-main"><div class="row-t">${esc(c.name)}</div><div class="row-s">${esc(fmtPhone(c.phone))} · ${days} kundan beri</div></div><div class="row-end"><span class="row-sum num" style="color:var(--bad)">${money(debt)}</span><span class="row-gap"><button class="btn sm" data-act="pay-client" data-id="${c.id}">To'lov</button>${c.tgChatId ? `<button class="btn sm ghost" data-act="debt-remind" data-id="${c.id}" title="Botda eslatma">${I.send}</button>` : ''}</span></div></div>`).join('')}</div>` : `<div class="card">${empty('wallet', "Nasiya yo'q 👍")}</div>`}</div>
   <div class="sec"><div class="sec-h"><h3>Oxirgi to'lovlar</h3></div>
-  ${D.pays.length ? `<div class="list">${D.pays.slice(0, 25).map(p => { const c = Store.get('clients', p.clientId), o = Store.get('orders', p.orderId); return `<div class="row" data-act="client-open" data-id="${p.clientId}"><div class="row-main"><div class="row-t">${esc(c?.name || '—')}</div><div class="row-s">${fmtDT(p.at)} · ${PAY_METHODS[p.method] || ''}${o ? ' · №' + o.no : ''}${p.note ? ' · ' + esc(p.note) : ''}</div></div><div class="row-end"><span class="row-sum num" style="color:var(--good)">+${money(p.amount)}</span></div></div>` }).join('')}</div>` : `<div class="card">${empty('wallet', "To'lovlar yo'q")}</div>`}</div>`;
+  ${D.pays.length ? `<div class="list">${D.pays.slice(0, 25).map(p => { const c = Store.get('clients', p.clientId), o = getOrder(p.orderId); return `<div class="row" data-act="client-open" data-id="${p.clientId}"><div class="row-main"><div class="row-t">${esc(c?.name || '—')}</div><div class="row-s">${fmtDT(p.at)} · ${PAY_METHODS[p.method] || ''}${o ? ' · №' + o.no : ''}${p.note ? ' · ' + esc(p.note) : ''}</div></div><div class="row-end"><span class="row-sum num" style="color:var(--good)">+${money(p.amount)}</span></div></div>` }).join('')}</div>` : `<div class="card">${empty('wallet', "To'lovlar yo'q")}</div>`}</div>`;
 };
 
 function kpiCard(e, p, clickable = true){
@@ -1347,32 +1411,25 @@ const periodSeg = (act, cur) => `<div class="seg" style="flex:none">${[['bugun',
 VIEWS.hodimlar = () => {
   const all = employees(true), emps = all.filter(e => e.role !== 'admin' || (e.skills || []).length), admins = all.filter(e => !emps.includes(e));
   return `<div class="toolbar">${periodSeg('kp', state.kp)}<span class="spacer"></span><button class="btn pri" data-act="emp-new">${I.plus} Hodim qo'shish</button></div>
-  <p class="help" style="margin:0 2px 12px">Har bir usta (lazerchi, stilkachi, kuroychi…) o'z PIN-kodi bilan kiradi va faqat o'z ishlari, KPI va tarixini ko'radi. KPI — usta "Tayyor" deb belgilagan juftlar soni.</p>
-  ${emps.length ? `<div class="kgrid">${emps.map(e => kpiCard(e, state.kp)).join('')}</div>` : `<div class="card">${empty('users', "Hali usta qo'shilmagan. «Hodim qo'shish» orqali lazerchi, stilkachi va boshqa ustalarni qo'shing.")}</div>`}
+  <p class="help" style="margin:0 2px 12px">Har bir hodim (lazerchi, stilkachi, kuroychi…) o'z PIN-kodi bilan kiradi va faqat o'z ishlari, KPI va tarixini ko'radi. KPI — hodim "Tayyor" deb belgilagan juftlar soni.</p>
+  ${emps.length ? `<div class="kgrid">${emps.map(e => kpiCard(e, state.kp)).join('')}</div>` : `<div class="card">${empty('users', "Hali hodim qo'shilmagan. «Hodim qo'shish» orqali lazerchi, stilkachi va boshqa hodimlarni qo'shing.")}</div>`}
   ${admins.length ? `<div class="sec"><div class="sec-h"><h3>Administratorlar</h3></div><div class="list">${admins.map(e => `<div class="row" data-act="emp-edit" data-id="${e.id}"><div class="av">${esc(initials(e.name))}</div><div class="row-main"><div class="row-t">${esc(e.name)}</div><div class="row-s">${esc(empTitle(e))}${e.active === false ? ' · faol emas' : ''}</div></div>${I.edit}</div>`).join('')}</div></div>` : ''}`;
 };
 
 /* ---------- statistika ---------- */
 function dayStats(k){
-  const D = derive();
-  const os = D.orders.filter(o => o.day === k && o.status !== 'bekor');
-  const ps = D.pays.filter(p => p.date === k);
-  const r = {orders: os.length, qty: 0, hajm: 0, tushum: 0, newDebt: 0, ready: 0, delivered: 0, newClients: 0, bySvc: new Map(), byEmp: new Map(), byMethod: new Map()};
+  const D = derive(); if (D.stats.has(k)) return D.stats.get(k);
+  const os = (D.ordersByDay.get(k) || []).filter(o => o.status !== 'bekor'), ps = D.paysByDay.get(k) || [];
+  const r = {orders: os.length, qty: 0, hajm: 0, tushum: 0, newDebt: 0, ready: D.readyByDay.get(k) || 0, delivered: D.delivByDay.get(k) || 0, newClients: D.clientsByDay.get(k) || 0, bySvc: new Map(), byEmp: new Map(), byMethod: new Map()};
+  const paidSame = new Map();
+  for (const p of ps) { const a = +p.amount || 0; r.tushum += a; r.byMethod.set(p.method || 'naqd', (r.byMethod.get(p.method || 'naqd') || 0) + a); if (p.orderId) paidSame.set(p.orderId, (paidSame.get(p.orderId) || 0) + a) }
   for (const o of os) {
     r.qty += +o.qty || 0; r.hajm += +o.total || 0;
-    const paidSame = ps.filter(p => p.orderId === o.id).reduce((s, p) => s + (+p.amount || 0), 0);
-    r.newDebt += Math.max(0, (+o.total || 0) - paidSame);
-    for (const it of (o.items || [])) { const v = r.bySvc.get(it.name) || {qty: 0, sum: 0}; v.qty += +it.qty || 0; v.sum += +it.sum || 0; r.bySvc.set(it.name, v) }
+    r.newDebt += Math.max(0, (+o.total || 0) - (paidSame.get(o.id) || 0) - (D.fromCredit.get(o.id) || 0));
+    for (const it of o.items) { const v = r.bySvc.get(it.name) || {qty: 0, sum: 0}; v.qty += +it.qty || 0; v.sum += +it.sum || 0; r.bySvc.set(it.name, v) }
   }
-  for (const p of ps) { r.tushum += +p.amount || 0; r.byMethod.set(p.method || 'naqd', (r.byMethod.get(p.method || 'naqd') || 0) + (+p.amount || 0)) }
-  for (const o of D.orders) {
-    if (o.readyAt && dayKey(o.readyAt) === k && ['tayyor', 'topshirildi'].includes(o.status)) r.ready++;
-    if (o.deliveredAt && dayKey(o.deliveredAt) === k && o.status === 'topshirildi') r.delivered++;
-    if (o.status === 'bekor') continue;
-    for (const it of (o.items || [])) if (it.st === 'tayyor' && it.doneAt && dayKey(it.doneAt) === k) { const id = it.empId || '_'; r.byEmp.set(id, (r.byEmp.get(id) || 0) + (+it.qty || 0)) }
-  }
-  r.newClients = Store.all('clients').filter(c => dayKey(c.createdAt) === k).length;
-  return r;
+  for (const {it} of (D.doneByDay.get(k) || [])) { const id = it.empId || '_'; r.byEmp.set(id, (r.byEmp.get(id) || 0) + (+it.qty || 0)) }
+  D.stats.set(k, r); return r;
 }
 function niceMax(m){ if (m <= 0) return 1; const p = Math.pow(10, Math.floor(Math.log10(m))), f = m / p; return (f <= 1 ? 1 : f <= 2 ? 2 : f <= 2.5 ? 2.5 : f <= 5 ? 5 : 10) * p }
 function hbars(rows, fmt){
@@ -1406,7 +1463,7 @@ VIEWS.statistika = () => {
   </div>
   <div class="grid2 stack sec" style="align-items:start">
     <div class="card"><div class="card-h"><h3>Xizmatlar bo'yicha</h3></div>${svcRows.length ? hbars(svcRows, money) : empty('chart', "Shu kuni buyurtma yo'q")}</div>
-    <div class="card"><div class="card-h"><h3>Ustalar bajargan (juft)</h3></div>${empRows.length ? hbars(empRows, money) : empty('target', "Shu kuni bajarilgan ish yo'q")}</div>
+    <div class="card"><div class="card-h"><h3>Hodimlar bajargan (juft)</h3></div>${empRows.length ? hbars(empRows, money) : empty('target', "Shu kuni bajarilgan ish yo'q")}</div>
   </div>
   <div class="grid2 stack sec" style="align-items:start">
     <div class="card"><div class="card-h"><h3>To'lov turlari</h3></div>${mRows.length ? hbars(mRows, money) : empty('wallet', "To'lov yo'q")}</div>
@@ -1558,7 +1615,7 @@ function openOrderForm(order = null, preset = {}){
         <div class="i-svc"><span class="ilbl">Xizmat</span><select class="inp sm" data-ik="sid">${svcOptions(it.sid)}</select></div>
         <div><span class="ilbl">Juft</span><div class="qty"><button type="button" data-fa="q-" data-i="${i}">−</button><input type="number" inputmode="numeric" min="0" data-ik="qty" value="${it.qty}"><button type="button" data-fa="q+" data-i="${i}">+</button></div></div>
         <div><span class="ilbl">Narx</span><input class="inp sm num" type="number" inputmode="numeric" min="0" data-ik="price" value="${it.price}"></div>
-        <div class="i-emp"><span class="ilbl">Usta</span><select class="inp sm" data-ik="empId">${empOptions(it.empId, it.sid)}</select></div>
+        <div class="i-emp"><span class="ilbl">Hodim</span><select class="inp sm" data-ik="empId">${empOptions(it.empId, it.sid)}</select></div>
         <div class="isum num" data-isum="${i}">${money(Math.round(it.qty * it.price))}</div>
         <button type="button" class="icon-btn idel" data-fa="del" data-i="${i}" aria-label="O'chirish">${I.x}</button></div>`).join('');
       upd();
@@ -1624,7 +1681,7 @@ function openOrderForm(order = null, preset = {}){
       const c = calc(), cl = Store.get('clients', cid);
       const base = {clientId: cid, clientName: cl?.name || '', clientPhone: cl?.phone || '', qty: c.qty, subtotal: c.sub, discount: c.disc, total: c.total, note: F.note.trim(), due: F.due || ''};
       items.forEach(i => i.empId && LS.set('paso_emp_' + i.sid, i.empId));
-      if (edit) { applyItems({...Store.get('orders', order.id)}, items); Store.save('orders', {id: order.id, ...base}); toast('Saqlandi', 'good') }
+      if (edit) { const prevSt = getOrder(order.id)?.status; Store.save('orders', {id: order.id, items, ...base}); afterProgress(order.id, prevSt); toast('Saqlandi', 'good') }
       else {
         const no = nextNo();
         const o = Store.save('orders', {...base, items, no, day: todayKey(), status: 'qabul', history: [{st: 'qabul', at: Date.now(), by: Session.id}], createdBy: Session.id});
@@ -1638,7 +1695,7 @@ function openOrderForm(order = null, preset = {}){
 }
 
 function orderDetailHTML(id){
-  const o = Store.get('orders', id); if (!o || o.deleted) return null;
+  const o = getOrder(id); if (!o) return null;
   const c = Store.get('clients', o.clientId), s = STATUS[o.status] || STATUS.qabul, paid = paidOf(o), rem = remaining(o), admin = Session.isAdmin();
   const pays = derive().pays.filter(p => p.orderId === o.id);
   const tl = [['qabul', o.createdAt], ['jarayon', o.startedAt], ['tayyor', o.readyAt], ['topshirildi', o.deliveredAt]];
@@ -1647,7 +1704,7 @@ function orderDetailHTML(id){
   <div class="mb">
     <div class="csel" data-act="client-open" data-id="${o.clientId}" style="cursor:pointer"><div class="av">${esc(initials(c?.name || o.clientName))}</div><div style="flex:1;min-width:0"><div class="row-t">${esc(c?.name || o.clientName || '—')} ${clientBadge(c)}</div><div class="row-s">${esc(fmtPhone(c?.phone || o.clientPhone))}${c?.tgChatId ? ' · Telegram ✓' : ''}</div></div>${c?.phone ? `<a class="btn sm" href="tel:${esc(normPhone(c.phone))}" onclick="event.stopPropagation()">${I.phone}</a>` : ''}</div>
     ${o.note || o.due ? `<div class="row-gap" style="margin-top:10px">${o.note ? `<span class="tag">${esc(o.note)}</span>` : ''}${o.due ? `<span class="tag ${isOverdue(o) ? 'bad' : ''}">${I.clock} Muddat: ${fmtDT(new Date(o.due).getTime())}</span>` : ''}</div>` : ''}
-    <div class="sec"><div class="flabel">Xizmatlar va ustalar</div>
+    <div class="sec"><div class="flabel">Xizmatlar va hodimlar</div>
       ${(o.items || []).map(it => `<div class="irow"><div class="nm"><b>${esc(svcShort(it.name))}</b> — <span class="num">${money(it.qty)} juft × ${money(it.price)} = <b>${money(it.sum)}</b></span><div class="small muted">${it.doneAt ? 'Tayyor: ' + fmtDT(it.doneAt) : it.startedAt ? 'Boshlangan: ' + fmtDT(it.startedAt) : ''}</div></div>
         ${admin && !['topshirildi', 'bekor'].includes(o.status) ? `<select class="inp sm" style="width:auto;max-width:190px" data-act-chg="item-emp" data-id="${o.id}" data-k="${it.k}">${empOptions(it.empId, it.sid)}</select>` : `<span class="small">${esc(empName(it.empId) || "Bo'sh")}</span>`}
         ${admin && !['topshirildi', 'bekor'].includes(o.status) ? `<div class="seg" style="flex:none">${Object.entries(ITEM_ST).map(([k, v]) => `<button class="${(it.st || 'kutmoqda') === k ? 'on' : ''}" data-act="item-st" data-id="${o.id}" data-k="${it.k}" data-st="${k}">${v.label}</button>`).join('')}</div>` : itemPill(it.st)}</div>`).join('')}
@@ -1655,7 +1712,7 @@ function orderDetailHTML(id){
     <div class="totals sec">
       ${+o.discount ? `<div class="tl"><span>Summa</span><span class="num">${money(o.subtotal)}</span></div><div class="tl"><span>Chegirma</span><span class="num">−${money(o.discount)}</span></div>` : ''}
       <div class="tl big"><span>Jami</span><span class="num">${som(o.total)}</span></div>
-      <div class="tl"><span>To'langan</span><b class="num" style="color:var(--good)">${money(paid)}</b></div>
+      <div class="tl"><span>To'langan</span><b class="num" style="color:var(--good)">${money(paid)}</b></div>${derive().fromCredit.get(o.id) ? `<div class="tl small"><span class="muted">shundan avansdan</span><span class="num muted">${money(derive().fromCredit.get(o.id))}</span></div>` : ''}
       <div class="tl"><span>Qoldiq</span><b class="num" style="color:${rem > 0 ? 'var(--bad)' : 'var(--good)'}">${rem > 0 ? money(rem) : "To'langan ✓"}</b></div>
       ${rem > 0 && o.status !== 'bekor' ? `<button class="btn pri block" data-act="pay-order" data-id="${o.id}">${I.wallet} To'lov qabul qilish</button>` : ''}
       ${pays.length ? `<div class="small" style="border-top:1px solid var(--line);padding-top:8px">${pays.map(p => `<div class="tl"><span class="muted">${fmtDT(p.at)} · ${PAY_METHODS[p.method] || ''}${p.note ? ' · ' + esc(p.note) : ''}</span><span class="row-gap"><b class="num">+${money(p.amount)}</b>${admin ? `<button class="icon-btn" style="width:28px;height:28px" data-act="pay-del" data-id="${p.id}" aria-label="To'lovni o'chirish">${I.trash}</button>` : ''}</span></div>`).join('')}</div>` : ''}
@@ -1685,7 +1742,7 @@ function clientDetailHTML(id){
         : `<div class="help" style="margin-top:6px">Bot hali sozlanmagan (Sozlamalar → Telegram bot).</div>`}</div>
     <div class="row-gap sec"><button class="btn pri" data-act="new-order" data-client="${c.id}">${I.plus} Yangi buyurtma</button>${debt > 0 ? `<button class="btn" data-act="pay-client" data-id="${c.id}">${I.wallet} To'lov (${money(debt)})</button>` : ''}${debt > 0 && c.tgChatId ? `<button class="btn" data-act="debt-remind" data-id="${c.id}">${I.send} Qarz eslatmasi</button>` : ''}<button class="btn" data-act="client-edit" data-id="${c.id}">${I.edit} Tahrirlash</button></div>
     <div class="sec"><div class="flabel">Buyurtmalar tarixi</div>${os.length ? `<div class="list">${os.map(o => { const r = remaining(o); return `<div class="row" data-act="order-open" data-id="${o.id}"><div class="row-main"><div class="row-t">№${o.no} · ${fmtDate(o.createdAt)}</div><div class="row-s">${(o.items || []).map(i => `${esc(svcShort(i.name))} ×${i.qty}`).join(', ')}</div></div><div class="row-end"><span class="row-sum num">${money(o.total)}</span><span class="row-gap">${r > 0 ? `<span class="tag bad">−${money(r)}</span>` : ''}${statusPill(o.status)}</span></div></div>` }).join('')}</div>` : empty('list', "Buyurtma yo'q")}</div>
-    ${pays.length ? `<div class="sec"><div class="flabel">To'lovlar</div><div class="list">${pays.slice(0, 50).map(p => `<div class="row" style="cursor:default"><div class="row-main"><div class="row-t num">+${money(p.amount)} so'm</div><div class="row-s">${fmtDT(p.at)} · ${PAY_METHODS[p.method] || ''}${p.orderId && Store.get('orders', p.orderId) ? ' · №' + Store.get('orders', p.orderId).no : ''}${p.note ? ' · ' + esc(p.note) : ''}</div></div>${admin ? `<button class="icon-btn" data-act="pay-del" data-id="${p.id}" aria-label="O'chirish">${I.trash}</button>` : ''}</div>`).join('')}</div></div>` : ''}
+    ${pays.length ? `<div class="sec"><div class="flabel">To'lovlar</div><div class="list">${pays.slice(0, 50).map(p => `<div class="row" style="cursor:default"><div class="row-main"><div class="row-t num">+${money(p.amount)} so'm</div><div class="row-s">${fmtDT(p.at)} · ${PAY_METHODS[p.method] || ''}${p.orderId && getOrder(p.orderId) ? ' · №' + getOrder(p.orderId).no : ''}${p.note ? ' · ' + esc(p.note) : ''}</div></div>${admin ? `<button class="icon-btn" data-act="pay-del" data-id="${p.id}" aria-label="O'chirish">${I.trash}</button>` : ''}</div>`).join('')}</div></div>` : ''}
     <p class="small muted" style="margin-top:14px">Qo'shilgan: ${fmtDate(c.createdAt)}${c.source === 'bot' ? ' · bot orqali' : ''}</p>
     ${admin ? `<button class="btn danger sm" data-act="client-del" data-id="${c.id}">${I.trash} Mijozni o'chirish</button>` : ''}
   </div>`;
@@ -1713,7 +1770,7 @@ function openClientForm(c = null){
 }
 
 function openPayment({clientId, orderId, deliver}){
-  const o = orderId && Store.get('orders', orderId), c = Store.get('clients', clientId);
+  const o = orderId && getOrder(orderId), c = Store.get('clients', clientId);
   const def = o ? remaining(o) : clientDebt(clientId);
   let method = 'naqd';
   openModal(`<div class="mh"><h2>${deliver ? 'Topshirish: qoldiq' : "To'lov qabul qilish"}</h2><button class="icon-btn" data-act="close">${I.x}</button></div>
@@ -1746,7 +1803,7 @@ function openEmpForm(e = null){
     <div class="grid2 stack"><label class="fld"><span>Ism familiya</span><input class="inp" name="name" value="${esc(e?.name)}" required></label><label class="fld"><span>Telefon</span><input class="inp" name="phone" type="tel" value="${esc(e?.phone)}"></label></div>
     <div><div class="flabel">Yo'nalish (qaysi xizmatlarni bajaradi)</div><div class="chips wrap" id="e-sk">${svcs.map(s => `<button type="button" class="chip ${skills.has(s.id) ? 'on' : ''}" data-x="sk" data-id="${s.id}">${esc(svcShort(s.name))}</button>`).join('')}</div></div>
     <div class="grid2 stack"><label class="fld"><span>Lavozim nomi</span><input class="inp" name="title" id="e-title" value="${esc(e?.title || '')}" placeholder="${esc(titleFromSkills([...skills]) || 'Masalan: Lazerchi')}"></label>
-      <label class="fld"><span>Rol</span><select class="inp" name="role"><option value="hodim" ${e?.role !== 'admin' ? 'selected' : ''}>Usta (faqat o'zini ko'radi)</option><option value="admin" ${e?.role === 'admin' ? 'selected' : ''}>Admin (hammasini boshqaradi)</option></select></label></div>
+      <label class="fld"><span>Rol</span><select class="inp" name="role"><option value="hodim" ${e?.role !== 'admin' ? 'selected' : ''}>Hodim (faqat o'zini ko'radi)</option><option value="admin" ${e?.role === 'admin' ? 'selected' : ''}>Admin (hammasini boshqaradi)</option></select></label></div>
     <div class="grid3"><label class="fld"><span>Kunlik reja (juft)</span><input class="inp" name="kpiDaily" type="number" inputmode="numeric" min="0" value="${+e?.kpiDaily || ''}"></label><label class="fld"><span>Oylik reja (juft)</span><input class="inp" name="kpiMonthly" type="number" inputmode="numeric" min="0" value="${+e?.kpiMonthly || ''}"></label><label class="fld"><span>Ishbay haq (so'm/juft)</span><input class="inp" name="rate" type="number" inputmode="numeric" min="0" value="${+e?.rate || ''}"></label></div>
     <div class="grid2 stack"><label class="fld"><span>PIN-kod (4 raqam)</span><input class="inp" name="pin" inputmode="numeric" maxlength="4" value="${esc(e?.pin || '')}" placeholder="••••"></label>
       <label class="switch" style="align-self:end;height:44px"><input type="checkbox" name="active" ${e?.active !== false ? 'checked' : ''}> Faol (tizimga kira oladi)</label></div>
@@ -1851,16 +1908,17 @@ const ACT = {
   'hide-local': () => { LS.set('paso_hide_local', '1'); renderChrome() },
   'sync-info': () => { if (Session.isAdmin()) go('sozlamalar'); else go('profil') },
   board: el => { state.boardTab = el.dataset.k; renderView() },
+  'board-more': el => { Object.assign(state.of, {tab: 'faol', st: el.dataset.k, q: '', emp: '', from: '', to: '', limit: 80}); go('buyurtmalar') },
   'new-order': el => { if (!services().length) return toast("Avval Sozlamalarda xizmat qo'shing", 'bad'); openOrderForm(null, {clientId: el.dataset.client || ''}) },
   'order-open': el => openModal('', {live: () => orderDetailHTML(el.dataset.id)}),
-  'order-next': el => { const o = Store.get('orders', el.dataset.id); const nx = o && STATUS[o.status]?.next; if (nx) changeStatus(o, nx) },
-  'order-set': async el => { const o = Store.get('orders', el.dataset.id); const st = el.dataset.st; if (st === 'bekor' && !await confirmBox(`№${o.no} bekor qilinsinmi?`, {ok: 'Bekor qilish', danger: true})) return; changeStatus(o, st) },
-  'order-edit': el => { const o = Store.get('orders', el.dataset.id); closeModal(); openOrderForm(o) },
-  'order-del': async el => { const o = Store.get('orders', el.dataset.id); if (await confirmBox(`№${o.no} o'chirilsinmi?`, {ok: "O'chirish", danger: true, sub: "Zaxiradan qayta tiklash mumkin. Agar shunchaki bekor bo'lgan bo'lsa, «Bekor qilindi» holatini tanlang."})) { Store.remove('orders', o.id); derive().pays.filter(p => p.orderId === o.id).forEach(p => Store.remove('payments', p.id)); toast("O'chirildi") } },
+  'order-next': el => { const o = getOrder(el.dataset.id); const nx = o && STATUS[o.status]?.next; if (nx) changeStatus(o, nx) },
+  'order-set': async el => { const o = getOrder(el.dataset.id); const st = el.dataset.st; if (st === 'bekor' && !await confirmBox(`№${o.no} bekor qilinsinmi?`, {ok: 'Bekor qilish', danger: true})) return; changeStatus(o, st) },
+  'order-edit': el => { const o = getOrder(el.dataset.id); closeModal(); openOrderForm(o) },
+  'order-del': async el => { const o = getOrder(el.dataset.id); if (await confirmBox(`№${o.no} o'chirilsinmi?`, {ok: "O'chirish", danger: true, sub: "Zaxiradan qayta tiklash mumkin. Agar shunchaki bekor bo'lgan bo'lsa, «Bekor qilindi» holatini tanlang."})) { Store.remove('orders', o.id); derive().pays.filter(p => p.orderId === o.id).forEach(p => Store.remove('payments', p.id)); toast("O'chirildi") } },
   'item-st': el => setItemStatus(el.dataset.id, el.dataset.k, el.dataset.st),
   'item-claim': el => { setItemEmp(el.dataset.id, el.dataset.k, Session.id); toast('Ish sizga biriktirildi', 'good'); state.wk = 'kutmoqda' },
-  'notify-send': el => { const o = Store.get('orders', el.dataset.id); Bot.queue(o); toast('Yuborilmoqda…') },
-  'pay-order': el => { const o = Store.get('orders', el.dataset.id); openPayment({clientId: o.clientId, orderId: o.id}) },
+  'notify-send': el => { const o = getOrder(el.dataset.id); Bot.queue(o); toast('Yuborilmoqda…') },
+  'pay-order': el => { const o = getOrder(el.dataset.id); openPayment({clientId: o.clientId, orderId: o.id}) },
   'pay-client': el => openPayment({clientId: el.dataset.id}),
   'pay-del': async el => { if (await confirmBox("To'lov o'chirilsinmi?", {ok: "O'chirish", danger: true})) Store.remove('payments', el.dataset.id) },
   'debt-remind': async el => { const c = Store.get('clients', el.dataset.id); try { await Bot.send(c.tgChatId, fillTpl(DEBT_TPL, null, c)); toast('Eslatma yuborildi', 'good') } catch (e) { toast('Yuborilmadi: ' + e.message, 'bad') } },
@@ -1920,10 +1978,11 @@ document.addEventListener('click', e => {
   if (el.tagName === 'A' && el.getAttribute('href') !== '#' && el.dataset.act !== 'order-open') return;
   e.preventDefault(); fn(el, e);
 });
+let _bindT = 0;
 function setPath(path, val){ const ks = path.split('.'); let o = state; while (ks.length > 1) o = o[ks.shift()]; o[ks[0]] = val }
 document.addEventListener('input', e => {
   const t = e.target;
-  if (t.dataset.bind && t.type !== 'date' && t.tagName !== 'SELECT') { setPath(t.dataset.bind, t.value); if (t.dataset.bind.startsWith('of')) state.of.limit = 80; renderView() }
+  if (t.dataset.bind && t.type !== 'date' && t.tagName !== 'SELECT') { setPath(t.dataset.bind, t.value); if (t.dataset.bind.startsWith('of')) state.of.limit = 80; clearTimeout(_bindT); _bindT = setTimeout(renderView, 140) }
 });
 const svcSaveT = {};
 document.addEventListener('change', e => {
@@ -1933,7 +1992,7 @@ document.addEventListener('change', e => {
   if (t.dataset.svc) { const k = t.dataset.k; Store.save('services', {id: t.dataset.svc, [k]: k === 'active' ? t.checked : (k === 'name' ? t.value.trim() : Math.max(0, +t.value || 0))}); toast('Saqlandi'); return }
 
   if (t.dataset.actChg === 'bot-off') { t.checked ? LS.del('paso_bot_off') : LS.set('paso_bot_off', '1'); Bot.tick(); scheduleRender(); return }
-  if (t.dataset.actChg === 'item-emp') { setItemEmp(t.dataset.id, t.dataset.k, t.value); toast('Usta biriktirildi'); return }
+  if (t.dataset.actChg === 'item-emp') { setItemEmp(t.dataset.id, t.dataset.k, t.value); toast('Hodim biriktirildi'); return }
 });
 document.addEventListener('keydown', e => { if (e.key === 'Escape' && modals.length) closeModal() });
 // tooltip for chart bars
@@ -1955,7 +2014,7 @@ async function boot(){
   handleHashConfig();
   let first = false; try { first = !sessionStorage.getItem('paso_splash'); sessionStorage.setItem('paso_splash', '1') } catch {}
   $('#app').innerHTML = splashHTML(); state.screen = 'splash'; state.splashShown = true;
-  state.splashUntil = Date.now() + (first ? 1900 : 700);
+  state.splashUntil = Date.now() + (first ? 1250 : 0);
   if ('serviceWorker' in navigator && /^https?:$/.test(location.protocol)) navigator.serviceWorker.register('sw.js').catch(() => {});
   await Store.init();
   scheduleRender();
@@ -1966,7 +2025,7 @@ async function boot(){
   document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') Backup.auto() });
   setTimeout(() => { Backup.auto(); Bot.processQueue() }, 4000);
 }
-window.PASO = {Store, Bot, Backup, Session, state, derive, Migrate};
+window.PASO = {Store, Bot, Backup, Session, state, derive, Migrate, getOrder, paidOf, remaining, clientDebt, clientBalance, addPayment, setItemStatus, setItemEmp, changeStatus, dayStats, kpiFor, periodRange, svcPrice, isRegular, render, VIEWS};
 boot();
 </script>
 </body>

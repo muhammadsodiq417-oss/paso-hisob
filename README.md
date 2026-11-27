@@ -22,7 +22,7 @@ Telefonda saytni ochib, brauzer menyusidan **"Bosh ekranga qo'shish"**ni tanlang
 
 ## Rollar
 - **Admin** — hamma narsani ko'radi va boshqaradi.
-- **Usta** (lazerchi, stilkachi, kuroychi…) — PIN bilan kiradi va faqat o'z ishlari, KPI'si va tarixini ko'radi.
+- **Hodim** (lazerchi, stilkachi, kuroychi…) — PIN bilan kiradi va faqat o'z ishlari, KPI'si va tarixini ko'radi.
   Buyurtmadagi hamma xizmatlar tayyor bo'lgach, buyurtma o'zi "Tayyor" holatiga o'tadi va mijozga bot orqali summasi bilan xabar boradi.
 
 ## Ma'lumot xavfsizligi
