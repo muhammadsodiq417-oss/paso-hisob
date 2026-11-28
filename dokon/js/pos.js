@@ -282,8 +282,6 @@ function openPay(mode = 'full'){
         const s = createSale({lines: Cart.lines(), discount: Cart.c.discount, clientId: Cart.c.clientId, pays: pays(), due: F.mode === 'nasiya' ? F.due : '', note: F.note.trim()});
         closeModal(mm); Cart.clear(); beep(1318, 90); setTimeout(() => beep(1760, 110), 110); haptic(20);
         openSuccess(s); if (S().autoPrint) setTimeout(() => printSale(s), 400);
-        const cl = s.clientId && Store.get('dk_clients', s.clientId), st = S();
-        if (cl?.phone && st.smsReceipt && !Sms.auto() && st.smsMode === 'manual' && st.smsAutoOpen && matchMedia('(pointer:coarse)').matches) location.href = smsHref(cl.phone, smsSaleText(s));
       } catch (e) { toast(e.message, 'bad') }
     };
     body.addEventListener('input', e => { const t = e.target; if (t.dataset.f) { F[t.dataset.f] = t.value; upd() } if (t.dataset.pa) { F.P[t.dataset.pa] = t.value; upd() } });

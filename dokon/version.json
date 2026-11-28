@@ -1,11 +1,18 @@
 {
-  "version": "1.2.0",
+  "version": "1.2.1",
   "date": "2026-11-28",
   "notes": [
     "Nasiyaga sotish 3 qadamda: mijoz → hozir qancha to'laydi → qachongacha",
     "Yangi dizayn, «Sotuv» va «Kassa» alohida, PIN shifrlangan"
   ],
   "log": [
+    {
+      "v": "1.2.1",
+      "date": "2026-11-28",
+      "notes": [
+        "«Bir bosishda» SMS: sotuvdan keyin katta yashil «Mijozga SMS yuborish» tugmasi (SMS ilovasini o'zi ochish sozlamasi olib tashlandi)"
+      ]
+    },
     {
       "v": "1.2.0",
       "date": "2026-11-28",
