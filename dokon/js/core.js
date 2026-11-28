@@ -4,8 +4,8 @@
    core.js: yordamchilar, ma'lumotlar ombori (Firebase + offline), UI asoslari
    ===================================================================== */
 const APP_NAME = "PASO Do'kon";
-const APP_VERSION = '1.2.1';
-const SCHEMA = 2;   // 2: PIN-kodlar xeshlangan
+const APP_VERSION = '1.2.2';
+const SCHEMA = 3;   // 2: PIN-kodlar xeshlangan, 3: dollar yaxlitlash qaytimi tuzatildi
 // Firebase server sozlamasi (alohida "paso-dokon" loyihasi). null bo'lsa — lokal rejim.
 const EMBEDDED_FIREBASE_CONFIG = null;
 const FB_VERSION = '10.12.2';

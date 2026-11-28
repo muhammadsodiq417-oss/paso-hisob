@@ -171,7 +171,11 @@ function computeCart(lines, discount = {type: 'sum', v: 0}){
 // To'lovlar: qaytim faqat naqd puldan beriladi; kam to'lansa — nasiya (mijoz kerak)
 function settle(total, pays, rate, clientId){
   const P = pays.filter(p => +p.amount > 0).map(p => { const cur = accCur(p.acc), amount = cur === 'USD' ? r2(p.amount) : Math.round(p.amount); return {acc: p.acc, amount, uzs: cur === 'USD' ? Math.round(amount * rate) : amount} });
-  const paidUzs = P.reduce((a, p) => a + p.uzs, 0), cashUzs = P.filter(p => p.acc === 'naqd' || p.acc === 'usd').reduce((a, p) => a + p.uzs, 0);
+  let paidUzs = P.reduce((a, p) => a + p.uzs, 0);
+  // dollar sentgacha yaxlitlanganda chiqadigan 1 sentdan kam ortiqcha (masalan 68 so'm) qaytim emas — dollar to'lovining so'mdagi qiymatidan ayiriladi
+  const usdP = P.find(p => p.acc === 'usd'), cent = Math.ceil(rate / 100);
+  if (usdP && paidUzs > total && paidUzs - total < cent) { usdP.uzs -= paidUzs - total; paidUzs = total }
+  const cashUzs = P.filter(p => p.acc === 'naqd' || p.acc === 'usd').reduce((a, p) => a + p.uzs, 0);
   const avansUsed = P.filter(p => p.acc === 'avans').reduce((a, p) => a + p.uzs, 0);
   let change = 0, debt = 0, error = '';
   if (paidUzs > total) { change = paidUzs - total; if (change > cashUzs) error = "Naqd puldan boshqa to'lovlar jami summadan oshmasligi kerak"; }

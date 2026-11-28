@@ -279,6 +279,8 @@ const Upd = {
 // Ma'lumotlar sxemasi o'zgarsa — shu yerda bosqichma-bosqich ko'chiriladi (yangi versiyalar uchun)
 const MIGRATIONS = {
   2: () => { for (const e of Store.all('dk_employees')) if (e.pin != null && !e.pinHash) Sec.pinFields(e.pin).then(f => Store.save('dk_employees', {id: e.id, ...f}, {silent: true})) },
+  // 3: dollarda to'lovdagi sent yaxlitlashidan chiqqan mayda «qaytim»larni (1 sentdan kam) olib tashlash
+  3: () => { for (const s of Store.all('dk_sales')) { const u = (s.pays || []).find(p => p.acc === 'usd'), cent = Math.ceil((+s.rate || 12800) / 100); if (u && s.change > 0 && s.change < cent) { const fix = s.change; Store.save('dk_sales', {id: s.id, change: 0, pays: s.pays.map(p => p === u ? {...p, uzs: p.uzs - fix} : p)}); logEv('tuzatish', `Chek №${s.no}: dollar yaxlitlashidan chiqqan ${fix} so'm «qaytim» olib tashlandi`, s.id) } } },
 };
 let _migDone = false;
 function runMigrations(){

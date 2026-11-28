@@ -1,11 +1,20 @@
 {
-  "version": "1.2.1",
+  "version": "1.2.2",
   "date": "2026-11-28",
   "notes": [
-    "Nasiyaga sotish 3 qadamda: mijoz → hozir qancha to'laydi → qachongacha",
-    "Yangi dizayn, «Sotuv» va «Kassa» alohida, PIN shifrlangan"
+    "Dollarda to'langanda 1 sentdan kam farq (masalan 68 so'm) endi qaytim hisoblanmaydi",
+    "Telefonda kassa hisobi qatorlari to'g'rilandi"
   ],
   "log": [
+    {
+      "v": "1.2.2",
+      "date": "2026-11-28",
+      "notes": [
+        "Dollarda to'langanda 1 sentdan kam farq (masalan 68 so'm) endi qaytim hisoblanmaydi",
+        "Telefonda kassa hisobi qatorlari to'g'rilandi",
+        "Avvalgi shunday sotuvlar avtomatik tuzatildi (jurnalga yoziladi)"
+      ]
+    },
     {
       "v": "1.2.1",
       "date": "2026-11-28",

@@ -617,3 +617,10 @@ button.av{border:0;cursor:pointer}
   @keyframes tIn{from{opacity:0;transform:translateY(12px) scale(.96)}}
 }
 [data-theme=light] .view>.minis .mini{background:#fff;box-shadow:var(--shadow-sm)}
+
+/* telefonda kassa tenglamasi: har bir qator to'liq kenglikda, yozuv chapda, summa o'ngda */
+@media(max-width:560px){
+  .cash-main .cash-eq{display:flex;flex-direction:column;align-items:stretch;gap:6px}
+  .cash-main .cash-eq>div{display:flex;justify-content:space-between;align-items:center;gap:12px;width:100%;flex:none;min-width:0;padding:11px 14px}
+  .cash-main .cash-eq .op{display:none}
+}
