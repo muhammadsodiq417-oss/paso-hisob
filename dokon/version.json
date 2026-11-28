@@ -1,11 +1,21 @@
 {
-  "version": "1.1.0",
+  "version": "1.1.1",
   "date": "2026-11-28",
   "notes": [
-    "Omborda yo'q mahsulot sotilmaydi, qoldiqdan ortiq tanlab bo'lmaydi",
-    "Har sotuvdan keyin mijozga SMS — do'kon telefon raqamidan"
+    "Summalar endi yaxlitlanmasdan aniq ko'rsatiladi (1,1 mln emas, 1 080 000)",
+    "Ustama foizi tannarxga nisbatan to'g'ri hisoblanadi",
+    "Omborda yo'q mahsulot sotilmaydi, qoldiqdan ortiq tanlab bo'lmaydi"
   ],
   "log": [
+    {
+      "v": "1.1.1",
+      "date": "2026-11-28",
+      "notes": [
+        "Barcha kartochkalarda summa aniq ko'rsatiladi — «1,1 mln» kabi yaxlitlash olib tashlandi",
+        "Ustama = foyda ÷ tannarx (bosh sahifa va hisobotda ombor bilan bir xil)",
+        "Sotuvlar ro'yxatida miqdor: «24 dona» yoki «3 xil»"
+      ]
+    },
     {
       "v": "1.1.0",
       "date": "2026-11-28",
