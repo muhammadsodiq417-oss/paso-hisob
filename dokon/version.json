@@ -1,0 +1,16 @@
+{
+  "version": "1.0.0",
+  "date": "2026-11-28",
+  "notes": ["PASO Do'kon birinchi versiyasi"],
+  "log": [
+    {"v": "1.0.0", "date": "2026-11-28", "notes": [
+      "Kassa: tezkor sotuv, shtrix-kod (USB va kamera), kasr miqdor (kg, litr, sm), chegirma, kutishdagi savatlar",
+      "To'lov: naqd so'm, naqd dollar, karta, Click, Payme, avans va nasiya; qaytim avtomatik",
+      "Chek: 58/80 mm printer, Telegram orqali mijozga avtomatik chek",
+      "Ombor: o'rtacha tannarx, kam qoldiq ogohlantirishi, hisobdan chiqarish, inventarizatsiya",
+      "Kirim va yetkazib beruvchilar: so'm va dollardagi qarzlar, to'lovlar",
+      "Pul va kassa: hisoblar qoldig'i, kirim, xarajat, valyuta almashtirish, kunlik Z-hisobot",
+      "Hisobot: savdo, foyda, xarajat, mahsulot/hodim/to'lov turi bo'yicha; CSV"
+    ]}
+  ]
+}

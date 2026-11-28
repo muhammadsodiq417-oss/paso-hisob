@@ -1,5 +1,5 @@
 // PASO — offline kesh (service worker)
-const CACHE = 'paso-v1.3';
+const CACHE = 'paso-v1.3.1';
 const FB = 'https://www.gstatic.com/firebasejs/10.12.2/';
 const CORE = ['./', './index.html', './manifest.webmanifest', './icon-192.png', './icon-512.png', './apple-touch-icon.png',
   ...['latin', 'cyrillic'].flatMap(s => [600, 700].map(w => `./fonts/montserrat-${s}-${w}-normal.woff2`))];
@@ -16,7 +16,7 @@ self.addEventListener('install', e => {
 
 self.addEventListener('activate', e => {
   e.waitUntil((async () => {
-    for (const k of await caches.keys()) if (k !== CACHE) await caches.delete(k);
+    for (const k of await caches.keys()) if (k.startsWith('paso-') && k !== CACHE) await caches.delete(k); // do'kon keshiga tegmaydi
     await self.clients.claim();
   })());
 });
@@ -31,6 +31,7 @@ self.addEventListener('fetch', e => {
     return;
   }
   if (url.origin !== location.origin) return; // Firestore, Telegram — to'g'ridan-to'g'ri
+  if (url.pathname.includes('/dokon/')) return; // PASO Do'kon o'z service worker'iga ega
   // Ilova fayllari: avval tarmoq (yangilanish uchun), bo'lmasa kesh
   e.respondWith(fetch(req).then(res => {
     if (res.ok) { const cp = res.clone(); caches.open(CACHE).then(c => c.put(req, cp)) }

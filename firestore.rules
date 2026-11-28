@@ -4,7 +4,9 @@ service cloud.firestore {
     // Faqat ilova ichidan (anonim kirgan qurilmalar) PASO kolleksiyalariga ruxsat
     match /{col}/{id} {
       allow read, write: if request.auth != null
-        && col in ['services', 'clients', 'employees', 'orders', 'payments', 'settings'];
+        && (col in ['services', 'clients', 'employees', 'orders', 'payments', 'settings']
+            // PASO Do'kon (savdo va kassa) kolleksiyalari
+            || col in ['dk_products', 'dk_clients', 'dk_suppliers', 'dk_sales', 'dk_returns', 'dk_purchases', 'dk_moves', 'dk_cash', 'dk_debtpay', 'dk_employees', 'dk_settings']);
     }
   }
 }

@@ -30,3 +30,6 @@ Telefonda saytni ochib, brauzer menyusidan **"Bosh ekranga qo'shish"**ni tanlang
 - Har kuni avtomatik zaxira olinadi (oxirgi 14 kun), uni **Sozlamalar → Zaxira → Faylga yuklab olish** orqali faylga ham saqlash mumkin.
 - O'chirilgan buyurtma yoki mijozlar butunlay yo'qolmaydi — zaxiradan qaytarish mumkin.
 - Eslatma: ustalarga cheklov ilova ichida qo'yilgan. Har bir hodimga alohida login (to'liq himoya) keyingi bosqichda qo'shiladi.
+
+## PASO Do'kon (savdo va kassa)
+Alohida dastur: https://muhammadsodiq417-oss.github.io/paso-hisob/dokon/ — batafsil: [dokon/README.md](dokon/README.md)
