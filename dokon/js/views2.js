@@ -322,15 +322,17 @@ VIEWS.sozlamalar = () => {
     <div class="card"><div class="card-h"><h3>Kategoriyalar</h3></div><div class="chips wrap">${(st.cats || []).map(c => `<span class="chip">${esc(c)} <a href="#" data-act="cat-del" data-k="cats" data-v="${esc(c)}" style="color:inherit;margin-left:4px">×</a></span>`).join('')}</div><div class="row-gap" style="margin-top:8px"><input class="inp sm" id="cat-new" placeholder="Mahsulot kategoriyasi" style="flex:1"><button class="btn sm" data-act="cat-add" data-k="cats" data-in="cat-new">${I.plus}</button></div>
       <div class="small muted" style="margin:14px 0 6px">Xarajat turlari</div><div class="chips wrap">${(st.expCats || []).map(c => `<span class="chip">${esc(c)} <a href="#" data-act="cat-del" data-k="expCats" data-v="${esc(c)}" style="color:inherit;margin-left:4px">×</a></span>`).join('')}</div><div class="row-gap" style="margin-top:8px"><input class="inp sm" id="exp-new" placeholder="Xarajat turi" style="flex:1"><button class="btn sm" data-act="cat-add" data-k="expCats" data-in="exp-new">${I.plus}</button></div></div>
     <div class="card"><div class="card-h"><h3>Sotuv qoidalari</h3></div><div style="display:flex;flex-direction:column;gap:10px">
+      <p class="help" style="margin:0">Omborda yo'q mahsulot sotilmaydi va savatga qoldiqdan ortiq qo'shib bo'lmaydi.</p>
       <label class="fld"><span>Standart minimal qoldiq (ogohlantirish)</span><input class="inp num" data-set="lowDefault" value="${st.lowDefault}" inputmode="decimal" style="max-width:160px"></label>
-      ${sw('strictStock', "Omborda yo'q mahsulotni sotishni taqiqlash")}${sw('kassirPrice', "Kassir narxni o'zgartira oladi")}${sw('kassirDisc', 'Kassir chegirma bera oladi')}</div></div>
+      ${sw('kassirPrice', "Kassir narxni o'zgartira oladi")}${sw('kassirDisc', 'Kassir chegirma bera oladi')}</div></div>
   </div>
   <div>
-    <div class="card"><div class="card-h"><h3>Telegram bot (avtomatik xabarnoma)</h3></div>${botStatusHTML()}
-      <p class="help">Har bir sotuvdan keyin mijozga chek, qarz to'lovida — qoldiq haqida xabar boradi; mahsulot kam qolsa administratorlarga ogohlantirish yuboriladi. Bot @BotFather orqali yaratiladi.</p>
+    ${smsCardHTML()}
+    <details class="card"><summary style="font-size:15px;font-family:var(--head);color:var(--ink)">Telegram bot (ixtiyoriy)</summary><div style="margin-top:12px">${botStatusHTML()}
+      <p class="help">Asosiy xabarnoma SMS orqali. Telegram bot qo'shimcha kanal sifatida ishlatilishi mumkin (@BotFather orqali yaratiladi).</p>
       <div class="row-gap" style="flex-wrap:nowrap"><input class="inp" type="password" placeholder="${st.botToken ? 'Yangi token (almashtirish uchun)' : 'Bot token: 123456789:AAE…'}" data-bind="botTok" value="${esc(state.botTok)}" autocomplete="off"><button class="btn pri" data-act="bot-connect">${st.botToken ? 'Almashtirish' : 'Ulash'}</button></div>
-      <div style="display:flex;flex-direction:column;gap:8px;margin-top:12px">${sw('tgReceipt', 'Har bir sotuvdan keyin mijozga chek yuborish')}${sw('tgLow', "Kam qoldiq haqida adminlarga xabar")}
-      ${st.botToken ? `<label class="switch"><input type="checkbox" data-chg="bot-off" ${LS.get('bot_off') ? '' : 'checked'}> Shu qurilma botga javob bersin</label><button class="btn sm ghost" data-act="bot-remove" style="align-self:flex-start">Botni uzish</button>` : ''}</div></div>
+      <div style="display:flex;flex-direction:column;gap:8px;margin-top:12px">${sw('tgReceipt', 'Sotuv va to\'lovlardan keyin mijozga Telegramda chek yuborish')}${sw('tgLow', "Kam qoldiq haqida adminlarga xabar")}
+      ${st.botToken ? `<label class="switch"><input type="checkbox" data-chg="bot-off" ${LS.get('bot_off') ? '' : 'checked'}> Shu qurilma botga javob bersin</label><button class="btn sm ghost" data-act="bot-remove" style="align-self:flex-start">Botni uzish</button>` : ''}</div></div></details>
     <div class="card"><div class="card-h"><h3>Server (ma'lumotlar bazasi)</h3></div>
       ${Store.mode === 'cloud' ? `<p style="margin:0 0 10px">${I.check} Ulangan: <b>${esc(Store.projectId)}</b>. Barcha telefon va kompyuterlar shu serverdan foydalanadi, internet bo'lmasa ma'lumot qurilmada saqlanib, keyin yuboriladi.</p>` : `<p class="help" style="margin-top:0">Hozir ma'lumotlar faqat shu qurilmada. Bir nechta qurilmada birga ishlash uchun Firebase serverini ulang.</p>`}
       <div class="row-gap">${!EMBEDDED_FIREBASE_CONFIG ? `<button class="btn" data-act="fb-connect">${I.cloud} ${fb ? 'Boshqa serverga ulash' : 'Serverni ulash'}</button>` : ''}${fb ? `<button class="btn" data-act="fb-link">${I.link} Ulanish havolasi</button><button class="btn" data-act="fb-migrate">${I.refresh} Lokal yozuvlarni yuklash</button>` : ''}${fb && !EMBEDDED_FIREBASE_CONFIG ? `<button class="btn ghost danger" data-act="fb-disconnect">Uzish</button>` : ''}</div></div>
@@ -341,6 +343,31 @@ VIEWS.sozlamalar = () => {
       ${typeof Upd !== 'undefined' && Upd.info?.log?.length ? `<details style="margin-top:12px"><summary>O'zgarishlar tarixi</summary>${Upd.info.log.map(v => `<div style="margin-top:8px"><b>${esc(v.v)}</b> <span class="muted small">${esc(v.date || '')}</span><ul class="help" style="margin:4px 0;padding-left:18px">${(v.notes || []).map(n => `<li>${esc(n)}</li>`).join('')}</ul></div>`).join('')}</details>` : ''}</div>
   </div></div>`;
 };
+function smsCardHTML(){
+  const st = S(), mode = st.smsMode || 'manual', sw = (k, label) => `<label class="switch"><input type="checkbox" data-set-bool="${k}" ${st[k] ? 'checked' : ''}> ${label}</label>`;
+  const last = derive().sales.find(x => x.clientId), sample = last ? smsSaleText(last) : gsmText((st.smsTpl || DEFAULT_SMS_TPL).replace(/\{(\w+)\}/g, (m, k) => ({dokon: st.shop, chek: '#12', sana: '28.11 14:05', jami: '225 435', tolandi: '100 000', qarz: '125 435', nasiya: " Nasiya 125 435 so'm, muddat 05.12. Umumiy qarz 125 435 so'm.", muddat: '05.12', umumiy_qarz: '125 435', mahsulotlar: 'Ip neylon 40 2, Yelim 1,5 kg', tel: st.phone, mijoz: 'Akmal aka'})[k] ?? m));
+  const pr = smsParts(sample), ok = Sms.auto();
+  return `<div class="card"><div class="card-h"><h3>SMS xabarnoma (telefon raqamingizdan)</h3>${mode === 'auto' ? (ok ? `<span class="pill good">${I.check} Sozlangan</span>` : `<span class="pill warn">Sozlanmagan</span>`) : ''}</div>
+    <div class="seg" style="margin-bottom:10px">${[['auto', 'Avtomatik'], ['manual', 'Bir bosishda'], ['off', "O'chiq"]].map(([v, l]) => `<button class="${mode === v ? 'on' : ''}" data-act="set" data-k="smsMode" data-v="${v}">${l}</button>`).join('')}</div>
+    ${mode === 'auto' ? `<p class="help" style="margin-top:0">Har sotuvdan keyin SMS do'kondagi Android telefonning SIM kartasidan, ya'ni <b>sizning raqamingizdan</b> o'zi ketadi. Internet bo'lmasa navbatda turadi va keyin yuboriladi.</p>
+      <ol class="help" style="padding-left:18px;margin:0 0 10px"><li>Do'kondagi Android telefonga (SIM karta bilan) <b>httpSMS</b> ilovasini o'rnating — Google Play yoki httpsms.com.</li><li><b>httpsms.com</b> saytiga va ilovaga bir xil Google hisobi bilan kiring, ilovaga SMS ruxsatini bering.</li><li>httpsms.com → <b>Settings</b> dagi API kalitni nusxalab pastga qo'ying, telefon raqamini yozing.</li><li>«Sinov SMS» tugmasini bosing.</li></ol>
+      <div class="grid2"><label class="fld"><span>SMS ketadigan raqam (SIM)</span><input class="inp" type="tel" data-set="smsFrom" value="${esc(st.smsFrom ? fmtPhone(st.smsFrom) : '')}" placeholder="+998 99 302 99 97"></label>
+      <label class="fld"><span>httpSMS API kalit</span><input class="inp" type="password" data-set="smsKey" value="${esc(st.smsKey || '')}" placeholder="API key" autocomplete="off"></label></div>
+      <div class="row-gap" style="margin-top:10px"><button class="btn pri" data-act="sms-test" ${ok ? '' : 'disabled'}>${I.send} Sinov SMS</button></div>`
+    : mode === 'manual' ? `<p class="help" style="margin-top:0">Sotuvdan keyin telefonning SMS ilovasi tayyor matn bilan ochiladi — faqat «Yuborish»ni bosasiz. SMS shu telefon raqamidan ketadi. Kompyuterda chek oynasidagi «SMS yuborish» tugmasi orqali.</p>${sw('smsAutoOpen', "Telefonda sotuvdan keyin SMS ilovasini o'zi ochsin")}` : `<p class="help" style="margin-top:0">SMS yuborilmaydi.</p>`}
+    ${mode !== 'off' ? `<div style="display:flex;flex-direction:column;gap:8px;margin-top:12px">${sw('smsReceipt', 'Har bir sotuvdan keyin mijozga SMS (chek)')}${mode === 'auto' ? sw('smsDebt', "Qarz to'langanda mijozga SMS") + sw('smsLow', 'Mahsulot kam qolsa administratorga SMS') : ''}</div>
+    <details style="margin-top:12px"><summary>SMS matni</summary><textarea class="inp" data-set="smsTpl" rows="3" style="margin-top:8px" data-noenter="1" placeholder="${esc(DEFAULT_SMS_TPL)}">${esc(st.smsTpl || '')}</textarea>
+      <p class="help">O'zgaruvchilar: {dokon} {chek} {sana} {jami} {tolandi} {qarz} {nasiya} {muddat} {umumiy_qarz} {mahsulotlar} {mijoz} {tel}</p></details>
+    <div class="mini" style="margin-top:10px"><div class="k">Namuna · ${pr.len} belgi · ${pr.parts} ta SMS${pr.gsm ? '' : " (kirill harflari bo'lsa SMS qisqaroq)"}</div><div style="font-size:13.5px;margin-top:4px">${esc(sample)}</div></div>` : ''}</div>`;
+}
+function openSmsTest(){
+  const u = Session.user;
+  formModal({title: 'Sinov SMS', cls: 'sm', ok: 'Yuborish', okIcon: I.send, body: `<label class="fld"><span>Qaysi raqamga</span><input class="inp" id="st-ph" type="tel" value="${esc(u?.phone ? fmtPhone(u.phone) : '+998 ')}" autofocus></label><p class="help">SMS ${esc(fmtPhone(Sms.cfg().from))} raqamidan ketadi.</p>`, onOk: (el, m) => {
+    const ph = fv(el, 'st-ph'), btn = $('[data-x="ok"]', el); btn.disabled = true; btn.textContent = 'Yuborilmoqda…';
+    Sms.send(ph, gsmText(`${S().shop}: sinov SMS. Dastur SMS yuborishga tayyor.`)).then(() => { toast('SMS yuborildi ✓ Telefoningizni tekshiring', 'good'); closeModal(m) }).catch(e => { toast('Yuborilmadi: ' + e.message, 'bad'); btn.disabled = false; btn.textContent = 'Yuborish' });
+    return false;
+  }});
+}
 function openRate(){
   const st = S();
   formModal({title: 'Dollar kursi', cls: 'sm', body: `<label class="fld"><span>1$ = so'm</span><input class="inp big num" id="rt-v" inputmode="decimal" value="${st.rate}" autofocus></label><p class="help">${st.rateAt ? 'Oxirgi yangilanish: ' + fmtDT(st.rateAt) + '. ' : ''}Dollarda narxlangan mahsulotlar va dollar to'lovlar shu kursda hisoblanadi. Avvalgi sotuvlar o'z kursida qoladi.</p>${(st.rateHist || []).length ? `<div class="small muted">Tarix: ${st.rateHist.slice(-6).reverse().map(h => `${money(h.r)} (${fmtDate(h.at)})`).join(' · ')}</div>` : ''}`, onOk: el => {

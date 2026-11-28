@@ -4,7 +4,7 @@
    core.js: yordamchilar, ma'lumotlar ombori (Firebase + offline), UI asoslari
    ===================================================================== */
 const APP_NAME = "PASO Do'kon";
-const APP_VERSION = '1.0.0';
+const APP_VERSION = '1.1.0';
 const SCHEMA = 1;
 // Firebase server sozlamasi (alohida "paso-dokon" loyihasi). null bo'lsa — lokal rejim.
 const EMBEDDED_FIREBASE_CONFIG = null;
@@ -312,8 +312,10 @@ const Session = {
 
 /* ===================== UI asoslari ===================== */
 function toast(msg, type = ''){
-  const el = document.createElement('div'); el.className = 'tst ' + type; el.innerHTML = `<i></i><span>${esc(msg)}</span>`;
-  $('#toast').appendChild(el); setTimeout(() => el.classList.add('out'), 2900); setTimeout(() => el.remove(), 3300);
+  const box = $('#toast'); let el = [...box.children].find(e => e._m === msg && !e.classList.contains('out'));
+  if (el) { clearTimeout(el._t1); clearTimeout(el._t2); el.classList.remove('bump'); void el.offsetWidth; el.classList.add('bump') }   // bir xil xabar takrorlanmaydi
+  else { el = document.createElement('div'); el.className = 'tst ' + type; el._m = msg; el.innerHTML = `<i></i><span>${esc(msg)}</span>`; box.appendChild(el); while (box.children.length > 3) box.firstElementChild.remove() }
+  el._t1 = setTimeout(() => el.classList.add('out'), 2900); el._t2 = setTimeout(() => el.remove(), 3300);
 }
 const modals = [];
 function openModal(html, {live, onMount, cls} = {}){

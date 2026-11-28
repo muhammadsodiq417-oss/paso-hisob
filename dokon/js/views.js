@@ -47,6 +47,10 @@ function hbars(rows, fmt){
   return rows.map(([n, v, extra], i) => `<div class="hbar"><span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(n)}</span><div class="tr"><i style="width:${Math.max(0, v) / mx * 100}%;animation-delay:${i * 40}ms"></i></div><span class="num" style="text-align:right">${fmt(v)}${extra ? `<span class="muted small"> · ${extra}</span>` : ''}</span></div>`).join('') || `<div class="muted small">Ma'lumot yo'q</div>`;
 }
 function notifyIcon(s){
+  const m = s.sms;
+  if (m?.status === 'sent') return `<span class="pill good" title="SMS yuborildi">${I.msg}</span>`;
+  if (m?.status === 'pending') return `<span class="pill info" title="SMS yuborilmoqda">${I.clock}</span>`;
+  if (m?.status === 'failed') return `<span class="pill bad" title="SMS ketmadi: ${esc(m.error || '')}">${I.msg}</span>`;
   const n = s.notify; if (!n) return '';
   if (n.status === 'sent') return `<span class="pill good" title="Telegramga yuborildi">${I.send}</span>`;
   if (n.status === 'pending') return `<span class="pill info" title="Yuborilmoqda">${I.clock}</span>`;
@@ -281,16 +285,17 @@ function saleDetailHTML(id){
   const D = derive(), rq = D.retQty.get(s.id) || {}, c = Store.get('dk_clients', s.clientId), see = Session.seeCost();
   const rets = D.rets.filter(r => r.saleId === s.id), canRet = returnable(s).some(r => r.max > 0) && Session.can('kassa');
   const cost = s.items.reduce((a, it) => a + Math.round(it.qty * (+it.cost || 0)), 0), profit = s.total - cost;
+  const sm = s.sms, smTxt = !c ? '' : !sm ? '' : sm.status === 'sent' ? `<span class="pill good">${I.msg} SMS yuborildi ${fmtTime(sm.at)}</span>` : sm.status === 'pending' ? `<span class="pill info">${I.clock} SMS yuborilmoqda…</span>` : sm.status === 'failed' ? `<span class="pill bad">SMS ketmadi: ${esc(sm.error || '')}</span>` : sm.status === 'nophone' ? `<span class="pill">Mijozning telefoni yo'q</span>` : '';
   const n = s.notify, nTxt = !s.clientId ? '' : !n ? '' : n.status === 'sent' ? `<span class="pill good">${I.send} Telegramga yuborildi ${fmtTime(n.at)}</span>` : n.status === 'pending' ? `<span class="pill info">${I.clock} Yuborilmoqda…</span>` : n.status === 'failed' ? `<span class="pill bad">Yuborilmadi: ${esc(n.error || '')}</span>` : `<span class="pill">Mijoz Telegramga ulanmagan</span>`;
   return `<div class="mh"><h2>Chek №${s.no}</h2><span class="muted small">${fmtDate(s.at)} ${fmtTime(s.at)}</span><button class="icon-btn" data-act="close" aria-label="Yopish">${I.x}</button></div>
   <div class="mb"><div class="split"><div class="receipt-wrap">${receiptHTML(s)}</div><div>
     <dl class="kv"><dt>Mijoz</dt><dd>${c ? `<a href="#" data-act="client-open" data-id="${c.id}">${esc(c.name)}</a>` : '—'}</dd><dt>Kassir</dt><dd>${esc(empName(s.by) || '—')}</dd>
       <dt>Jami</dt><dd>${som(s.total)}</dd>${s.discount ? `<dt>Chegirma</dt><dd>${som(s.discount)}</dd>` : ''}<dt>To'landi</dt><dd>${som(s.paid)}</dd>${s.change ? `<dt>Qaytim</dt><dd>${som(s.change)}</dd>` : ''}${s.debt ? `<dt>Nasiya</dt><dd class="warnc">${som(s.debt)}${s.due ? ' · ' + fmtDate(keyToDate(s.due).getTime()) : ''}</dd>` : ''}
       ${see ? `<dt>Tannarx</dt><dd>${som(cost)}</dd><dt>Foyda</dt><dd class="${profit >= 0 ? 'good' : 'bad'}">${som(profit)}</dd>` : ''}${s.note ? `<dt>Izoh</dt><dd>${esc(s.note)}</dd>` : ''}</dl>
-    ${nTxt ? `<div style="margin-top:10px">${nTxt}</div>` : ''}
+    ${smTxt || nTxt ? `<div class="row-gap" style="margin-top:10px">${smTxt}${nTxt}</div>` : ''}
     ${Object.keys(rq).length ? `<div class="sec"><div class="sec-h"><h3>Qaytarishlar</h3></div><div class="list">${rets.map(retRow).join('')}</div></div>` : ''}
   </div></div></div>
-  <div class="mf"><button class="btn" data-act="sale-print" data-id="${s.id}">${I.printer} Chop etish</button>${c ? `<button class="btn" data-act="sale-tg" data-id="${s.id}">${I.send} Telegram</button>` : ''}${canRet ? `<button class="btn" data-act="sale-return" data-id="${s.id}">${I.ret} Qaytarish</button>` : ''}${Session.isAdmin() ? `<button class="btn danger" data-act="sale-del" data-id="${s.id}">${I.trash}</button>` : ''}</div>`;
+  <div class="mf"><button class="btn" data-act="sale-print" data-id="${s.id}">${I.printer} Chop etish</button>${c?.phone ? (Sms.auto() ? `<button class="btn" data-act="sale-sms" data-id="${s.id}">${I.msg} SMS</button>` : `<a class="btn" href="${smsHref(c.phone, smsSaleText(s))}">${I.msg} SMS</a>`) : ''}${c?.tgChatId ? `<button class="btn" data-act="sale-tg" data-id="${s.id}">${I.send} Telegram</button>` : ''}${canRet ? `<button class="btn" data-act="sale-return" data-id="${s.id}">${I.ret} Qaytarish</button>` : ''}${Session.isAdmin() ? `<button class="btn danger" data-act="sale-del" data-id="${s.id}">${I.trash}</button>` : ''}</div>`;
 }
 function openReturn(sale){
   const R = returnable(sale).filter(r => r.max > 0), c = Store.get('dk_clients', sale.clientId), debt = c ? clientDebt(c.id) : 0;
@@ -328,7 +333,6 @@ function clientDetailHTML(id){
   const c = Store.get('dk_clients', id); if (!c || c.deleted) return null;
   const D = derive(), b = clientBal(id), cs = clientStats(id), open = b > 0 ? debtAging(id) : [], tk = todayKey(), link = botLink('c', id);
   const tl = [...(D.salesByClient.get(id) || []).map(s => ({at: s.at, h: saleRow(s)})), ...(D.dpsByClient.get(id) || []).map(d => ({at: d.at, h: `<div class="row" style="cursor:default"><div class="av" style="background:var(--good-s);color:var(--good)">${I[ACC[d.acc]?.icon || 'cash']}</div><div class="row-main"><div class="row-t">To'lov · ${accName(d.acc)}</div><div class="row-s">${fmtDT(d.at)}${d.note ? ' · ' + esc(d.note) : ''}</div></div><div class="row-end"><span class="row-sum good">+${fmtCur(d.amount, accCur(d.acc))}</span>${Session.isAdmin() ? `<button class="btn sm ghost" data-act="dp-del" data-id="${d.id}" title="O'chirish">${I.trash}</button>` : ''}</div></div>`})), ...D.rets.filter(r => r.clientId === id).map(r => ({at: r.at, h: retRow(r)}))].sort((a, b) => b.at - a.at).slice(0, 60);
-  const remind = b > 0 ? `Assalomu alaykum, ${c.name}! ${S().shop} do'konidan qarzingiz: ${som(b)}. ${S().phone}` : '';
   return `<div class="mh"><div class="av lg" style="background:${phColor(c.name)};color:#fff">${esc(initials(c.name))}</div><div style="flex:1;min-width:0"><h2>${esc(c.name)}</h2><div class="muted small">${esc(fmtPhone(c.phone) || 'telefon yo\'q')}${c.note ? ' · ' + esc(c.note) : ''}</div></div><button class="icon-btn" data-act="close" aria-label="Yopish">${I.x}</button></div>
   <div class="mb">
     <div class="minis"><div class="mini"><div class="k">${b < 0 ? 'Avans' : 'Qarz'}</div><div class="v ${b > 0 ? 'warnc' : b < 0 ? 'good' : ''}">${money(Math.abs(b))}</div></div><div class="mini"><div class="k">Xaridlar</div><div class="v">${cs.n}</div></div><div class="mini"><div class="k">Jami xarid</div><div class="v">${shortNum(cs.sum)}</div></div></div>
@@ -336,14 +340,14 @@ function clientDetailHTML(id){
     <div class="row-gap" style="margin:12px 0">
       ${Session.can('kassa') ? `<button class="btn pri" data-act="sell-to" data-id="${c.id}">${I.cart} Sotuv</button>` : ''}
       <button class="btn" data-act="pay-client" data-id="${c.id}">${I.cash} To'lov qabul qilish</button>
-      ${b > 0 && c.tgChatId ? `<button class="btn" data-act="remind-tg" data-id="${c.id}">${I.send} Eslatma</button>` : ''}
-      ${b > 0 && c.phone ? `<a class="btn" href="${smsHref(c.phone, remind)}">${I.msg} SMS</a>` : ''}
+      ${b > 0 && c.phone ? (Sms.auto() ? `<button class="btn" data-act="remind-sms" data-id="${c.id}">${I.msg} SMS eslatma</button>` : `<a class="btn" href="${smsHref(c.phone, smsRemindText(c))}">${I.msg} SMS eslatma</a>`) : ''}
+      ${b > 0 && c.tgChatId ? `<button class="btn ghost" data-act="remind-tg" data-id="${c.id}">${I.send}</button>` : ''}
       ${c.phone ? `<a class="btn ghost" href="tel:${normPhone(c.phone)}">${I.phone}</a>` : ''}
       <button class="btn ghost" data-act="client-edit" data-id="${c.id}">${I.edit}</button>
     </div>
-    <div class="card" style="padding:12px 14px">${c.tgChatId ? `<div class="row-gap"><span class="pill good">${I.send} Telegram ulangan${c.tgUser ? ' · @' + esc(c.tgUser) : ''}</span><span class="small muted">Har bir xariddan keyin chek avtomatik boradi</span><span class="spacer"></span><button class="btn sm ghost" data-act="client-unlink" data-id="${c.id}">Uzish</button></div>`
+    ${!S().botToken && !c.tgChatId ? '' : `<div class="card" style="padding:12px 14px">${c.tgChatId ? `<div class="row-gap"><span class="pill good">${I.send} Telegram ulangan${c.tgUser ? ' · @' + esc(c.tgUser) : ''}</span><span class="small muted">Har bir xariddan keyin chek avtomatik boradi</span><span class="spacer"></span><button class="btn sm ghost" data-act="client-unlink" data-id="${c.id}">Uzish</button></div>`
       : link ? `<div class="small" style="margin-bottom:6px"><b>Telegram'ga ulash:</b> mijoz shu havolani ochib «Start» bossa, cheklar unga avtomatik boradi.</div><div class="row-gap"><span class="code" style="flex:1">${esc(link)}</span><button class="btn sm" data-act="copy" data-text="${esc(link)}">${I.copy}</button>${c.phone ? `<a class="btn sm" href="${smsHref(c.phone, `${S().shop}: cheklaringizni Telegramda olish uchun: ${link}`)}">${I.msg}</a>` : ''}</div>`
-      : `<div class="small muted">Telegram bot ulanmagan — Sozlamalar → Telegram bot.</div>`}</div>
+      : ''}</div>`}
     ${open.length ? `<div class="sec"><div class="sec-h"><h3>Ochiq nasiyalar</h3></div><div class="list">${open.map(o => `<div class="row" data-act="sale-open" data-id="${o.sale.id}"><div class="row-main"><div class="row-t">Chek №${o.sale.no} · ${fmtDate(o.sale.at)}</div><div class="row-s">${o.due ? (o.due < tk ? `<span class="bad">muddati o'tgan: ${fmtDate(keyToDate(o.due).getTime())}</span>` : 'muddat: ' + fmtDate(keyToDate(o.due).getTime())) : 'muddat belgilanmagan'}</div></div><div class="row-end"><span class="row-sum warnc">${money(o.left)}</span></div></div>`).join('')}</div></div>` : ''}
     <div class="sec"><div class="sec-h"><h3>Tarix</h3></div>${tl.length ? `<div class="list">${tl.map(x => x.h).join('')}</div>` : empty('history', "Hali xarid yo'q")}</div>
   </div>
@@ -396,7 +400,7 @@ function openDebtPay(kind, id){
 /* ===================== NASIYA ===================== */
 function debtorRow(x){
   const tk = todayKey();
-  return `<div class="row" data-act="client-open" data-id="${x.c.id}"><div class="av" style="background:${phColor(x.c.name)};color:#fff">${esc(initials(x.c.name))}</div><div class="row-main"><div class="row-t">${esc(x.c.name)}</div><div class="row-s">${x.overdue > 0 ? `<span class="bad">${x.days} kun kechikkan · ${money(x.overdue)}</span>` : x.due ? 'muddat ' + fmtDate(keyToDate(x.due).getTime()) : 'muddatsiz'} · ${x.since ? fmtDate(x.since) + ' dan' : ''}</div></div><div class="row-end"><span class="row-sum ${x.overdue > 0 ? 'bad' : 'warnc'}">${money(x.debt)}</span><button class="btn sm" data-act="pay-client" data-id="${x.c.id}">${I.cash} To'lov</button></div></div>`;
+  return `<div class="row" data-act="client-open" data-id="${x.c.id}"><div class="av" style="background:${phColor(x.c.name)};color:#fff">${esc(initials(x.c.name))}</div><div class="row-main"><div class="row-t">${esc(x.c.name)}</div><div class="row-s">${x.overdue > 0 ? `<span class="bad">${x.days} kun kechikkan · ${money(x.overdue)}</span>` : x.due ? 'muddat ' + fmtDate(keyToDate(x.due).getTime()) : 'muddatsiz'} · ${x.since ? fmtDate(x.since) + ' dan' : ''}</div></div><div class="row-end"><span class="row-sum ${x.overdue > 0 ? 'bad' : 'warnc'}">${money(x.debt)}</span><span class="row-gap" style="flex-wrap:nowrap;gap:6px">${x.c.phone ? (Sms.auto() ? `<button class="btn sm ghost" data-act="remind-sms" data-id="${x.c.id}" title="SMS eslatma">${I.msg}</button>` : `<a class="btn sm ghost" href="${smsHref(x.c.phone, smsRemindText(x.c))}" title="SMS eslatma">${I.msg}</a>`) : ''}<button class="btn sm" data-act="pay-client" data-id="${x.c.id}">${I.cash} To'lov</button></span></div></div>`;
 }
 VIEWS.nasiya = () => {
   const tab = state.nf, D = derive();

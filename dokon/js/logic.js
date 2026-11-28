@@ -19,7 +19,8 @@ const DEFAULT_SETTINGS = {
   rate: 12800, rateAt: 0, round: 100, units: DEFAULT_UNITS,
   cats: ['Charm', 'Taglik', 'Yelim', 'Ip', 'Furnitura', 'Boshqa'],
   expCats: ['Ijara', 'Oylik', 'Transport', 'Kommunal', 'Soliq', 'Boshqa'],
-  receiptW: 80, lowDefault: 5, botToken: '', botUsername: '', tgReceipt: true, tgLow: true,
+  receiptW: 80, lowDefault: 5, botToken: '', botUsername: '', tgReceipt: false, tgLow: true,
+  smsMode: 'manual', smsFrom: '', smsKey: '', smsTpl: '', smsReceipt: true, smsDebt: true, smsLow: false, smsAutoOpen: true,
 };
 function S(){ return {...DEFAULT_SETTINGS, ...(Store.get('dk_settings', 'main') || {})} }
 function saveSettings(p){ Store.save('dk_settings', {id: 'main', ...p}) }
@@ -186,12 +187,15 @@ function createSale({lines, discount, clientId = '', pays, due = '', note = ''})
   const st = S(), rate = +st.rate, D = derive();
   const c = computeCart(lines, discount);
   if (!c.lines.length) throw new Error("Savat bo'sh");
+  // Omborda yo'q yoki yetmaydigan mahsulot sotilmaydi
+  const need = new Map(); for (const l of c.lines) need.set(l.pid, q3((need.get(l.pid) || 0) + l.qty));
+  for (const [pid, q] of need) { const have = D.stockOf(pid); if (q > have + 1e-9) { const p = Store.get('dk_products', pid); throw new Error(have > 0 ? `${p?.name || 'Mahsulot'}: omborda faqat ${fmtQty(have)} ${unitName(p?.unit)} bor` : `${p?.name || 'Mahsulot'}: omborda qolmagan`) } }
   const x = settle(c.total, pays, rate, clientId);
   if (x.error) throw new Error(x.error);
   const items = c.lines.map(l => { const p = Store.get('dk_products', l.pid) || {}; return {pid: l.pid, name: p.name || l.name, unit: p.unit || l.unit, qty: l.qty, price: l.price, sum: l.sum, disc: l.disc, net: l.net, cost: Math.round(D.avgCost(l.pid))} });
   const now = Date.now();
   const sale = Store.save('dk_sales', {no: nextNo('dk_sales'), at: now, day: dayKey(now), clientId, items, subtotal: c.subtotal, discount: c.discount, total: c.total, rate, pays: x.pays, paid: x.paid, change: x.change, debt: x.debt, avansUsed: x.avansUsed, due: x.debt ? due : '', note, by: Session.id || ''});
-  setTimeout(() => { lowStockCheck(items.map(i => i.pid)); Bot.saleNotify(sale.id) }, 50);
+  setTimeout(() => { lowStockCheck(items.map(i => i.pid)); Sms.saleNotify(sale.id); Bot.saleNotify(sale.id) }, 50);
   return sale;
 }
 function returnable(sale){ const rq = derive().retQty.get(sale.id) || {}; return sale.items.map((it, i) => ({i, it, max: q3(it.qty - (rq[i] || 0))})) }
@@ -234,7 +238,7 @@ function payDebt({kind, partyId, acc, amount, debtCur = 'UZS', note = ''}){
   if (!(amount > 0)) throw new Error('Summani kiriting');
   const now = Date.now();
   const d = Store.save('dk_debtpay', {kind, partyId, acc, amount, uzs: conv(amount, ac, 'UZS', rate), debtCur, debtAmount: conv(amount, ac, debtCur, rate), rate, at: now, day: dayKey(now), note, by: Session.id || ''});
-  if (kind === 'client') setTimeout(() => Bot.debtPayNotify(d.id), 50);
+  if (kind === 'client') setTimeout(() => { Sms.debtPayNotify(d.id); Bot.debtPayNotify(d.id) }, 50);
   return d;
 }
 function cashOp({type, acc, amount, cat = '', note = ''}){
@@ -253,12 +257,13 @@ function transfer({from, to, amount, rate, note = ''}){
 function stockMove({pid, qty, type, note = '', cost}){
   qty = q3(qty); if (!qty) throw new Error('Miqdorni kiriting');
   const now = Date.now(), D = derive();
+  if (qty < 0 && type !== 'inventar' && -qty > D.stockOf(pid) + 1e-9) throw new Error(`Omborda faqat ${fmtQty(Math.max(0, D.stockOf(pid)))} bor`);
   const c = qty > 0 ? Math.round(cost != null && cost !== '' && isFinite(+cost) ? +cost : D.avgCost(pid)) : null;
   const m = Store.save('dk_moves', {pid, qty, type, cost: c, note, at: now, day: dayKey(now), by: Session.id || ''});
   if (qty < 0) setTimeout(() => lowStockCheck([pid]), 50);
   return m;
 }
-function inventoryCount(pid, actual, note = 'Inventarizatsiya'){ const delta = q3(actual - derive().stockOf(pid)); if (!delta) return null; return stockMove({pid, qty: delta, type: 'inventar', note}) }
+function inventoryCount(pid, actual, note = 'Inventarizatsiya'){ if (!(actual >= 0)) throw new Error("Qoldiq manfiy bo'lmaydi"); const delta = q3(actual - derive().stockOf(pid)); if (!delta) return null; return stockMove({pid, qty: delta, type: 'inventar', note}) }
 
 /* ===================== pul oqimlari (kassa jurnali) ===================== */
 // Har bir hisob bo'yicha barcha kirim/chiqimlar ro'yxati — kunlik jurnal va boshlang'ich qoldiq uchun
@@ -345,6 +350,7 @@ function lowStockCheck(pids){
   toast(`Kam qoldi: ${lows.length} ta mahsulot`, 'warn');
   Store.save('dk_settings', {id: 'alerts', ...patch}, {silent: true});
   if (S().tgLow) Bot.toAdmins(`⚠️ ${S().shop}: mahsulot kam qoldi\n\n${lows.join('\n')}`);
+  if (S().smsLow && Sms.auto()) for (const e of Store.all('dk_employees')) if (e.role === 'admin' && e.active !== false && e.phone) Sms.send(e.phone, gsmText(`${S().shop}: kam qoldi - ${lows.map(l => l.slice(2)).join('; ')}`)).catch(() => {});
 }
 
 /* ===================== Telegram bot ===================== */
@@ -370,7 +376,7 @@ const Bot = {
     this.processQueue();
   },
   debtPayNotify(id){
-    const d = Store.get('dk_debtpay', id), c = d && Store.get('dk_clients', d.partyId); if (!c?.tgChatId || !this.token()) return;
+    const d = Store.get('dk_debtpay', id), c = d && Store.get('dk_clients', d.partyId); if (!c?.tgChatId || !this.token() || !S().tgReceipt) return;
     const bal = clientBal(c.id);
     this.send(c.tgChatId, `✅ ${S().shop}: ${fmtCur(d.amount, accCur(d.acc))} to'lov qabul qilindi.\n${bal > 0 ? 'Qolgan qarzingiz: ' + som(bal) : bal < 0 ? 'Avansingiz: ' + som(-bal) : "Qarzingiz to'liq yopildi 🎉"}`).catch(() => {});
   },
@@ -449,5 +455,72 @@ const Bot = {
     return this.send(chatId, `Savollar bo'yicha: ${st.phone}`, kb);
   },
 };
+/* ===================== SMS xabarnoma — do'kon telefonining SIM kartasidan ===================== */
+// Android telefonda «httpSMS» ilovasi: dastur so'rov yuboradi -> telefon o'z raqamidan SMS jo'natadi
+const SMS_API = 'https://api.httpsms.com/v1/messages/send';
+const DEFAULT_SMS_TPL = "{dokon}: chek {chek}, {sana}. Jami {jami} so'm.{nasiya} Rahmat! {tel}";
+const GSM_MAP = {'‘': "'", '’': "'", 'ʻ': "'", 'ʼ': "'", '`': "'", '´': "'", '—': '-', '–': '-', '−': '-', '№': '#', '×': 'x', '•': '-', '…': '...', ' ': ' ', ' ': ' ', '«': '"', '»': '"', '“': '"', '”': '"'};
+const gsmText = t => String(t || '').replace(/[‘’ʻʼ`´—–−№×•…  «»“”]/g, c => GSM_MAP[c]).replace(/[ \t]+/g, ' ').trim();
+const GSM7 = /^[@£$¥èéùìòÇ\nØø\rÅåΔ_ΦΓΛΩΠΨΣΘΞÆæßÉ !"#¤%&'()*+,\-./0-9:;<=>?¡A-ZÄÖÑÜ§¿a-zäöñüà^{}\\[~\]|€]*$/;
+function smsParts(t){ const g = GSM7.test(t), len = g ? [...t].reduce((a, c) => a + ('^{}\\[~]|€'.includes(c) ? 2 : 1), 0) : t.length; return {len, gsm: g, parts: len <= (g ? 160 : 70) ? 1 : Math.ceil(len / (g ? 153 : 67))} }
+function smsSaleText(s, tpl){
+  const st = S(), bal = s.clientId ? clientBal(s.clientId) : 0, dd = s.due ? fmtDate(keyToDate(s.due).getTime()).slice(0, 5) : '';
+  const nasiya = s.debt > 0 ? ` Nasiya ${money(s.debt)} so'm${dd ? ', muddat ' + dd : ''}. Umumiy qarz ${money(Math.max(0, bal))} so'm.` : bal > 0 ? ` Umumiy qarz ${money(bal)} so'm.` : '';
+  const v = {dokon: st.shop, chek: '#' + s.no, sana: `${fmtDate(s.at).slice(0, 5)} ${fmtTime(s.at)}`, jami: money(s.total), tolandi: money(s.paid), qarz: money(s.debt || 0), nasiya, muddat: dd, umumiy_qarz: money(Math.max(0, bal)), mahsulotlar: s.items.map(i => `${i.name} ${fmtQty(i.qty)}${i.unit === 'dona' ? '' : ' ' + unitName(i.unit)}`).join(', '), tel: st.phone || '', mijoz: clientName(s.clientId)};
+  return gsmText((tpl || st.smsTpl || DEFAULT_SMS_TPL).replace(/\{(\w+)\}/g, (m, k) => k in v ? v[k] : m));
+}
+function smsRemindText(c){
+  const st = S(), b = clientBal(c.id), o = debtAging(c.id).filter(x => x.due).sort((a, b) => a.due < b.due ? -1 : 1)[0];
+  return gsmText(`${st.shop}: hurmatli ${c.name}, qarzingiz ${money(Math.max(0, b))} so'm.${o ? ' Muddat: ' + fmtDate(keyToDate(o.due).getTime()).slice(0, 5) + '.' : ''} ${st.phone || ''}`);
+}
+const Sms = {
+  busy: false,
+  cfg(){ const s = S(); return {mode: s.smsMode || 'manual', key: String(s.smsKey || '').trim(), from: normPhone(s.smsFrom || '')} },
+  auto(){ const c = this.cfg(); return c.mode === 'auto' && !!c.key && digits(c.from).length >= 12 },
+  async send(to, text){
+    const c = this.cfg();
+    if (!c.key) throw new Error('SMS API kaliti kiritilmagan');
+    if (digits(c.from).length < 12) throw new Error('Yuboruvchi telefon raqami kiritilmagan');
+    const ph = normPhone(to); if (digits(ph).length < 12) throw new Error("Telefon raqami to'liq emas");
+    let r;
+    try { r = await fetch(SMS_API, {method: 'POST', headers: {'x-api-key': c.key, 'Content-Type': 'application/json', Accept: 'application/json'}, body: JSON.stringify({content: text, from: c.from, to: ph})}) }
+    catch (e) { const err = new Error("SMS xizmatiga ulanib bo'lmadi (internetni tekshiring)"); err.net = true; throw err }
+    const j = await r.json().catch(() => ({}));
+    if (!r.ok) throw new Error(r.status === 401 ? "API kalit noto'g'ri" : (j.message || 'Xato ' + r.status));
+    return j.data || j;
+  },
+  // Sotuv xabari navbati sotuv hujjatida: internet bo'lmasa keyin yuboriladi, ikki marta ketmaydi
+  saleNotify(id){
+    const s = Store.get('dk_sales', id); if (!s || !s.clientId || !S().smsReceipt || !this.auto()) return;
+    const c = Store.get('dk_clients', s.clientId);
+    Store.save('dk_sales', {id, sms: c?.phone ? {status: 'pending', device: DEVICE_ID, at: Date.now(), tries: 0} : {status: 'nophone', at: Date.now()}}, {silent: true});
+    this.processQueue();
+  },
+  resend(id){ const s = Store.get('dk_sales', id); if (!s) return; Store.save('dk_sales', {id, sms: {status: 'pending', device: DEVICE_ID, at: Date.now(), tries: 0}}, {silent: true}); return this.processQueue() },
+  async processQueue(){
+    if (this.busy || !navigator.onLine || !this.auto() || !Store.ready) return;
+    this.busy = true;
+    try {
+      for (const s0 of derive().sales.slice(0, 300)) {
+        const s = Store.get('dk_sales', s0.id) || s0, n = s.sms;
+        if (!n || n.status !== 'pending' || n.device !== DEVICE_ID) continue;
+        const c = Store.get('dk_clients', s.clientId);
+        if (!c?.phone) { Store.save('dk_sales', {id: s.id, sms: {status: 'nophone', at: Date.now()}}, {silent: true}); continue }
+        try { await this.send(c.phone, smsSaleText(s)); Store.save('dk_sales', {id: s.id, sms: {status: 'sent', at: Date.now(), to: normPhone(c.phone)}}) }
+        catch (e) {
+          if (e.net && (n.tries || 0) < 30) { Store.save('dk_sales', {id: s.id, sms: {...n, tries: (n.tries || 0) + 1}}, {silent: true}); break }
+          Store.save('dk_sales', {id: s.id, sms: {status: 'failed', at: Date.now(), error: e.message}});
+        }
+      }
+    } finally { this.busy = false }
+  },
+  debtPayNotify(id){
+    const d = Store.get('dk_debtpay', id), c = d && Store.get('dk_clients', d.partyId); if (!c?.phone || !S().smsDebt || !this.auto()) return;
+    const b = clientBal(c.id);
+    this.send(c.phone, gsmText(`${S().shop}: ${fmtCur(d.amount, accCur(d.acc))} to'lov qabul qilindi. ${b > 0 ? 'Qolgan qarz: ' + som(b) + '.' : b < 0 ? 'Avans: ' + som(-b) + '.' : "Qarz to'liq yopildi."} Rahmat!`))
+      .then(() => Store.save('dk_debtpay', {id, sms: {status: 'sent', at: Date.now()}}, {silent: true})).catch(e => toast('SMS ketmadi: ' + e.message, 'warn'));
+  },
+};
+
 const botLink = (kind, id) => S().botUsername ? `https://t.me/${S().botUsername}?start=${kind}_${id}` : '';
 const smsHref = (phone, text) => `sms:${normPhone(phone)}?&body=${encodeURIComponent(text)}`;

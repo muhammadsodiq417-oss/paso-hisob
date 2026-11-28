@@ -16,16 +16,27 @@ const Cart = {
   changed(flashK){ this.persist(); this.flash = flashK; paintPOS() },
   add(p, qty = 1){
     qty = q3(qty); if (!(qty > 0)) return false;
-    const left = q3(derive().stockOf(p.id) - this.inCart(p.id));
-    if (left < qty) {
-      if (S().strictStock) { toast(`${p.name}: omborda ${fmtQty(Math.max(0, left))} ${unitName(p.unit)} qoldi`, 'bad'); return false }
-      if (!this.warned.has(p.id)) { this.warned.add(p.id); toast(`Diqqat: ${p.name} omborda ${fmtQty(Math.max(0, derive().stockOf(p.id)))} ${unitName(p.unit)}`, 'warn') }
-    }
+    // omborda boridan ortiq savatga tushmaydi
+    const have = Math.max(0, derive().stockOf(p.id)), left = q3(have - this.inCart(p.id));
+    if (qty > left + 1e-9) { beep(220, 120); toast(have <= 0 ? `${p.name}: omborda qolmagan` : left <= 0 ? `${p.name}: omborda ${fmtQty(have)} ${unitName(p.unit)} bor — hammasi savatda` : `${p.name}: omborda faqat ${fmtQty(left)} ${unitName(p.unit)} qoldi`, 'bad'); return false }
     let l = this.c.lines.find(x => x.pid === p.id && !x.custom);
     if (l) l.qty = q3(l.qty + qty); else { l = {k: uid(), pid: p.id, qty}; this.c.lines.push(l) }
     this.changed(l.k); return true;
   },
-  setQty(k, q){ const l = this.c.lines.find(x => x.k === k); if (!l) return; q = q3(q); if (q <= 0) return this.remove(k); if (!fracUnit(this.prod(l)?.unit)) q = Math.max(1, Math.round(q)); l.qty = q; this.changed(k) },
+  maxFor(l){ return Math.max(0, q3(derive().stockOf(l.pid) - (this.inCart(l.pid) - q3(l.qty)))) },
+  setQty(k, q){
+    const l = this.c.lines.find(x => x.k === k); if (!l) return; const p = this.prod(l); q = q3(q); if (q <= 0) return this.remove(k);
+    if (!fracUnit(p?.unit)) q = Math.max(1, Math.round(q));
+    const mx = this.maxFor(l); if (q > mx) { q = fracUnit(p?.unit) ? mx : Math.floor(mx); beep(220, 120); toast(`${p.name}: omborda faqat ${fmtQty(mx)} ${unitName(p.unit)} bor`, 'bad'); if (q <= 0) return this.remove(k) }
+    l.qty = q; this.changed(k);
+  },
+  // boshqa qurilmada sotilib qoldiq kamaysa yoki eski savat bo'lsa — savat qoldiqqa moslanadi
+  fit(){
+    const D = derive(), used = new Map(); let ch = false;
+    for (const l of this.c.lines) { const p = this.prod(l); if (!p) continue; const u = used.get(l.pid) || 0, mx = Math.max(0, q3(D.stockOf(l.pid) - u)); if (q3(l.qty) > mx) { l.qty = fracUnit(p.unit) ? mx : Math.floor(mx); ch = true } used.set(l.pid, q3(u + l.qty)) }
+    if (ch) { this.c.lines = this.c.lines.filter(l => q3(l.qty) > 0); this.persist(); toast("Savat ombor qoldig'iga moslandi", 'warn') }
+    return ch;
+  },
   remove(k){ this.c.lines = this.c.lines.filter(x => x.k !== k); this.changed() },
   clear(){ this.c = this.blank(); this.warned.clear(); this.changed() },
   hold(){ if (!this.c.lines.length) return; this.held.push({...this.c, at: Date.now(), by: Session.id}); this.c = this.blank(); this.changed(); toast('Savat kutishga qo\'yildi') },
@@ -44,7 +55,7 @@ PATCH.kassa = () => paintPOS();
 function paintPOS(){
   const bar = $('#cart-bar');
   if (state.screen !== 'shell' || state.view !== 'kassa') { bar?.classList.add('hide'); return }
-  paintCats(); paintTiles(); $$('.cart[data-cart]').forEach(paintCart); const pc = $('#pos-cart'); if (pc) paintCart(pc);
+  Cart.fit(); paintCats(); paintTiles(); $$('.cart[data-cart]').forEach(paintCart); const pc = $('#pos-cart'); if (pc) paintCart(pc);
   const c = Cart.calc(), n = c.lines.length;
   if (bar) { bar.classList.toggle('hide', !n || modals.length > 0); const h = `<span class="cnt">${n}</span><span class="t num">${money(c.total)}</span><span class="go">Savat ›</span>`; if (bar._h !== h) { bar.innerHTML = h; bar._h = h } }
 }
@@ -138,17 +149,18 @@ function handleCode(code){
   posAdd(p, $(`.tile[data-pid="${p.id}"]`));
 }
 function openQtySheet(p){
-  const u = unitOf(p.unit), price = pPrice(p), st = derive().stockOf(p.id);
+  const u = unitOf(p.unit), price = pPrice(p), st = derive().stockOf(p.id), mx = Math.max(0, q3(st - Cart.inCart(p.id)));
+  if (mx <= 0) { beep(220, 120); return toast(st <= 0 ? `${p.name}: omborda qolmagan` : `${p.name}: omborda ${fmtQty(st)} ${u.name} bor — hammasi savatda`, 'bad') }
   const presets = {kg: [0.1, 0.25, 0.5, 1, 2, 5], l: [0.25, 0.5, 1, 1.5, 2, 5], sm: [10, 25, 50, 100, 150, 200]}[p.unit] || [0.5, 1, 2, 3, 5, 10];
   let val = '', mode = 'qty';
-  const m = openModal(`<div class="mh"><div style="flex:1;min-width:0"><h3>${esc(p.name)}</h3><div class="small muted">${money(price)} / ${esc(u.name)} · qoldiq ${fmtQty(st)} ${esc(u.name)}</div></div><button class="icon-btn" data-act="close">${I.x}</button></div>
+  const m = openModal(`<div class="mh"><div style="flex:1;min-width:0"><h3>${esc(p.name)}</h3><div class="small muted">${money(price)} / ${esc(u.name)} · olish mumkin: <b>${fmtQty(mx)} ${esc(u.name)}</b></div></div><button class="icon-btn" data-act="close">${I.x}</button></div>
     <div class="mb">${seg('qs-m', [['qty', `Miqdor (${u.name})`], ['sum', "Summa bo'yicha (so'm)"]], 'qty')}
       <div class="pay-total" style="padding:14px 0 6px"><div class="v" id="qs-v">0</div><div class="s" id="qs-s"></div></div>
-      <div class="chips" style="justify-content:center" id="qs-pre">${presets.map(x => `<button type="button" class="chip" data-x="pre" data-v="${x}">${fmtQty(x)}</button>`).join('')}</div>
+      <div class="chips" style="justify-content:center" id="qs-pre">${presets.filter(x => x <= mx).map(x => `<button type="button" class="chip" data-x="pre" data-v="${x}">${fmtQty(x)}</button>`).join('')}${mx < 1000 ? `<button type="button" class="chip" data-x="pre" data-v="${mx}">Hammasi ${fmtQty(mx)}</button>` : ''}</div>
       <div class="numpad">${['1', '2', '3', '4', '5', '6', '7', '8', '9', ',', '0', '⌫'].map(k => `<button type="button" data-x="k" data-k="${k}">${k}</button>`).join('')}</div></div>
     <div class="mf"><button class="btn" data-act="close">Bekor</button><button class="btn pri lg" data-x="ok">${I.cart} Savatga</button></div>`, {cls: 'sm', onMount: (el, mm) => {
     const qty = () => mode === 'qty' ? q3(num(val)) : (price ? q3(num(val) / price) : 0);
-    const upd = () => { $('#qs-v', el).textContent = (val || '0') + (mode === 'qty' ? ' ' + u.name : " so'm"); const q = qty(); $('#qs-s', el).textContent = q ? (mode === 'qty' ? `= ${som(Math.round(q * price))}` : `= ${fmtQty(q)} ${u.name}`) : ''; $('#qs-pre', el).style.display = mode === 'qty' ? '' : 'none' };
+    const upd = () => { $('#qs-v', el).textContent = (val || '0') + (mode === 'qty' ? ' ' + u.name : " so'm"); const q = qty(), over = q > mx + 1e-9; $('#qs-s', el).innerHTML = over ? `<span class="bad">Omborda faqat ${fmtQty(mx)} ${esc(u.name)} bor</span>` : q ? (mode === 'qty' ? `= ${som(Math.round(q * price))}` : `= ${fmtQty(q)} ${u.name}`) : ''; $('#qs-pre', el).style.display = mode === 'qty' ? '' : 'none'; const ok = $('[data-x="ok"]', el); if (ok) ok.disabled = over || !q };
     const ok = () => { const q = qty(); if (!(q > 0)) return toast('Miqdorni kiriting', 'bad'); if (Cart.add(p, q)) { beep(1046, 50); closeModal(mm) } };
     el.addEventListener('click', e => {
       const b = e.target.closest('[data-x]'); if (!b) return;
@@ -157,6 +169,7 @@ function openQtySheet(p){
       if (b.dataset.x === 'ok') ok();
     });
     el.addEventListener('radio', e => { mode = e.detail.v; val = ''; upd() });
+    setTimeout(upd, 0);
     mm.onKey = e => { if (/^[0-9]$/.test(e.key)) { val = val.length < 10 ? (val === '0' ? e.key : val + e.key) : val; upd() } else if (e.key === ',' || e.key === '.') { if (!val.includes(',') && mode === 'qty') { val = (val || '0') + ','; upd() } } else if (e.key === 'Backspace') { val = val.slice(0, -1); upd() } else if (e.key === 'Enter') ok() };
     upd();
   }});
@@ -205,8 +218,8 @@ function openCartSheet(){
 /* ===================== TO'LOV ===================== */
 function openPay(){
   while (modals.length) closeModal();
+  if (Cart.fit()) { paintPOS(); return }
   const c = Cart.calc(); if (!c.lines.length) return toast("Savat bo'sh", 'bad');
-  if (S().strictStock) { const D = derive(); for (const l of c.lines) { const p = Store.get('dk_products', l.pid); if (D.stockOf(l.pid) < Cart.inCart(l.pid)) return toast(`${p.name}: omborda yetarli emas`, 'bad') } }
   const rate = +S().rate, P = Object.fromEntries([...ACC_KEYS, 'avans'].map(k => [k, '']));
   let due = addDays(todayKey(), 7), note = '';
   const accs = () => [...ACC_KEYS, ...(Cart.c.clientId && clientAvans(Cart.c.clientId) > 0 ? ['avans'] : [])];
@@ -239,6 +252,9 @@ function openPay(){
         const s = createSale({lines: Cart.lines(), discount: Cart.c.discount, clientId: Cart.c.clientId, pays: pays(), due: x.debt > 0 ? due : '', note});
         closeModal(mm); Cart.clear(); beep(1318, 90); setTimeout(() => beep(1760, 110), 110);
         openSuccess(s); if (S().autoPrint) setTimeout(() => printSale(s), 400);
+        // SMS: avtomatik rejimda telefon o'zi yuboradi; qo'lda rejimda telefonning SMS ilovasi tayyor matn bilan ochiladi
+        const cl = s.clientId && Store.get('dk_clients', s.clientId), st = S();
+        if (cl?.phone && st.smsReceipt && !Sms.auto() && st.smsMode === 'manual' && st.smsAutoOpen && matchMedia('(pointer:coarse)').matches) location.href = smsHref(cl.phone, smsSaleText(s));
       } catch (e) { toast(e.message, 'bad') }
     };
     body.addEventListener('input', e => { const t = e.target; if (t.dataset.pa) { P[t.dataset.pa] = t.value; upd() } if (t.id === 'py-note') note = t.value });
@@ -255,12 +271,17 @@ function openPay(){
   return m;
 }
 function openSuccess(s){
-  const c = Store.get('dk_clients', s.clientId), tok = !!Bot.token();
-  const tgLine = () => { const n = Store.get('dk_sales', s.id)?.notify; if (!c) return ''; if (!tok) return `<span class="pill">Telegram bot ulanmagan</span>`; if (!c.tgChatId) return `<span class="pill">Mijoz Telegramga ulanmagan</span>`; return n?.status === 'sent' ? `<span class="pill good">${I.send} Chek mijozga Telegramda yuborildi</span>` : n?.status === 'failed' ? `<span class="pill bad">Yuborilmadi: ${esc(n.error || '')}</span>` : `<span class="pill info">${I.clock} Chek yuborilmoqda…</span>` };
+  const c = Store.get('dk_clients', s.clientId);
+  const tgLine = () => {
+    if (!c) return ''; const cur = Store.get('dk_sales', s.id) || s, m = cur.sms, n = cur.notify, out = [];
+    if (Sms.auto() && S().smsReceipt) out.push(!c.phone ? `<span class="pill">Mijozning telefoni yo'q — SMS ketmadi</span>` : m?.status === 'sent' ? `<span class="pill good">${I.msg} SMS ${esc(fmtPhone(c.phone))} raqamiga yuborildi</span>` : m?.status === 'failed' ? `<span class="pill bad">SMS ketmadi: ${esc(m.error || '')}</span>` : `<span class="pill info">${I.clock} SMS yuborilmoqda…</span>`);
+    if (n && c.tgChatId) out.push(n.status === 'sent' ? `<span class="pill good">${I.send} Telegram</span>` : n.status === 'failed' ? `<span class="pill bad">Telegram: ${esc(n.error || '')}</span>` : `<span class="pill info">${I.clock} Telegram…</span>`);
+    return out.join(' ');
+  };
   const m = openModal(`<div class="mb"><div class="success"><svg viewBox="0 0 84 84" aria-hidden="true"><circle class="ring" cx="42" cy="42" r="38"/><path class="ck" d="M25 43l11 11 23-24"/></svg><h2>Sotildi!</h2><div class="muted">Chek №${s.no} · ${som(s.total)}</div>
     ${s.change ? `<div class="pay-total" style="padding:8px 0 0"><div class="k">Qaytim</div><div class="v good">${money(s.change)}</div></div>` : ''}${s.debt ? `<div class="pill warn" style="margin-top:6px">Nasiya: ${som(s.debt)}${s.due ? ' · ' + fmtDate(keyToDate(s.due).getTime()) + ' gacha' : ''}</div>` : ''}
     <div id="sc-tg" style="margin-top:8px">${tgLine()}</div></div><div class="receipt-wrap">${receiptHTML(s, true)}</div></div>
-    <div class="mf"><button class="btn" data-act="sale-print" data-id="${s.id}">${I.printer} Chek</button>${c?.phone ? `<a class="btn" href="${smsHref(c.phone, receiptText(s))}">${I.msg} SMS</a>` : ''}<button class="btn pri lg" data-act="close" id="sc-new">${I.cart} Yangi sotuv</button></div>`, {cls: 'sm', onMount: el => setTimeout(() => $('#sc-new', el)?.focus(), 80)});
+    <div class="mf"><button class="btn" data-act="sale-print" data-id="${s.id}">${I.printer} Chek</button>${c?.phone && !Sms.auto() ? `<a class="btn ${S().smsMode === 'manual' ? 'good' : ''}" href="${smsHref(c.phone, smsSaleText(s))}">${I.msg} SMS</a>` : ''}<button class="btn pri lg" data-act="close" id="sc-new">${I.cart} Yangi sotuv</button></div>`, {cls: 'sm', onMount: el => setTimeout(() => $('#sc-new', el)?.focus(), 80)});
   const t = setInterval(() => { const e = $('#sc-tg', m.el); if (!e) return clearInterval(t); const h = tgLine(); if (e._h !== h) { e.innerHTML = h; e._h = h } }, 700);
   m.onClose = () => { clearInterval(t); setTimeout(() => { if (state.view === 'kassa' && matchMedia('(pointer:fine)').matches) $('#pos-q')?.focus() }, 200) };
 }
@@ -284,7 +305,7 @@ Object.assign(ACT, {
   'pos-add': el => posAdd(Store.get('dk_products', el.dataset.pid), el),
   pcat: el => { state.pcat = el.dataset.k; paintPOS() },
   'scan-pos': () => openScanner(handleCode),
-  'cl-step': el => { const l = Cart.c.lines.find(x => x.k === el.dataset.k); if (!l) return; const d = +el.dataset.d; if (d > 0 && !l.custom) { const p = Cart.prod(l); const left = q3(derive().stockOf(p.id) - Cart.inCart(p.id)); if (S().strictStock && left < 1) return toast(`${p.name}: omborda qolmadi`, 'bad') } Cart.setQty(l.k, q3(l.qty + d)) },
+  'cl-step': el => { const l = Cart.c.lines.find(x => x.k === el.dataset.k); if (!l) return; Cart.setQty(l.k, q3(l.qty + +el.dataset.d)) },
   'cl-rm': el => Cart.remove(el.dataset.k),
   'cl-price': el => openLinePrice(el.dataset.k),
   'cart-clear': async () => { if (!Cart.c.lines.length && !Cart.c.clientId) return; if (await confirmBox('Savat tozalansinmi?', {ok: 'Tozalash', danger: true})) Cart.clear() },

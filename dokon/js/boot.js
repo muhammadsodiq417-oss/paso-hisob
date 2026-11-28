@@ -84,6 +84,9 @@ Object.assign(ACT, {
     if (!c?.tgChatId) return toast("Mijoz Telegramga ulanmagan — mijoz oynasidagi havolani yuboring", 'warn');
     try { await Bot.send(c.tgChatId, receiptText(s)); Store.save('dk_sales', {id: s.id, notify: {status: 'sent', at: Date.now()}}); toast('Yuborildi', 'good') } catch (e) { toast('Yuborilmadi: ' + e.message, 'bad') }
   },
+  'sale-sms': async el => { const s = Store.get('dk_sales', el.dataset.id), c = s && Store.get('dk_clients', s.clientId); if (!c?.phone) return toast("Mijozning telefoni yo'q", 'bad'); toast('SMS yuborilmoqda…'); await Sms.resend(s.id); const r = Store.get('dk_sales', s.id).sms; toast(r?.status === 'sent' ? 'SMS yuborildi ✓' : 'SMS ketmadi: ' + (r?.error || 'internet yo\'q, keyin yuboriladi'), r?.status === 'sent' ? 'good' : 'warn') },
+  'remind-sms': async el => { const c = Store.get('dk_clients', el.dataset.id); try { await Sms.send(c.phone, smsRemindText(c)); toast('SMS eslatma yuborildi ✓', 'good') } catch (e) { toast('SMS ketmadi: ' + e.message, 'bad') } },
+  'sms-test': openSmsTest,
   'sale-return': el => { const s = Store.get('dk_sales', el.dataset.id); s && openReturn(s) },
   'sale-del': async el => {
     const s = Store.get('dk_sales', el.dataset.id); if (!s) return;
@@ -185,14 +188,19 @@ let _bindT = 0;
 document.addEventListener('input', e => {
   const t = e.target;
   if (t.id === 'pos-q') { state.pq = t.value; clearTimeout(_bindT); _bindT = setTimeout(paintPOS, 90); return }
-  if (t.dataset.clq) { const l = Cart.c.lines.find(x => x.k === t.dataset.clq), q = num(t.value); if (l && q > 0) { l.qty = q3(q); Cart.persist(); paintPOS() } return }
+  if (t.dataset.clq) {
+    const l = Cart.c.lines.find(x => x.k === t.dataset.clq); let q = num(t.value); if (!l || !(q > 0)) return;
+    const mx = Cart.maxFor(l), p = Cart.prod(l);
+    if (q > mx) { q = fracUnit(p?.unit) ? mx : Math.floor(mx); t.value = fmtQty(q); beep(220, 120); toast(`${p.name}: omborda faqat ${fmtQty(mx)} ${unitName(p.unit)} bor`, 'bad') }
+    if (q > 0) { l.qty = q3(q); Cart.persist(); paintPOS() } return;
+  }
   if (t.dataset.bind && t.type !== 'date' && t.tagName !== 'SELECT') { setPath(t.dataset.bind, t.value); if (t.dataset.bind.startsWith('sf')) state.sf.limit = 80; if (t.dataset.bind === 'botTok') return; clearTimeout(_bindT); _bindT = setTimeout(renderView, 140) }
 });
 document.addEventListener('change', e => {
   const t = e.target;
   if (t.dataset.clq) { Cart.setQty(t.dataset.clq, num(t.value)); return }
   if (t.dataset.bind && (t.type === 'date' || t.tagName === 'SELECT')) { setPath(t.dataset.bind, t.value || (t.dataset.bind === 'kd' ? todayKey() : '')); renderView(); return }
-  if (t.dataset.set) { const k = t.dataset.set, numK = ['round', 'lowDefault', 'receiptW']; saveSettings({[k]: numK.includes(k) ? Math.max(0, num(t.value)) : t.value.trim()}); toast('Saqlandi'); return }
+  if (t.dataset.set) { const k = t.dataset.set, numK = ['round', 'lowDefault', 'receiptW']; saveSettings({[k]: numK.includes(k) ? Math.max(0, num(t.value)) : k === 'smsFrom' ? normPhone(t.value) : t.value.trim()}); toast('Saqlandi'); if (k.startsWith('sms')) setTimeout(() => Sms.processQueue(), 300); return }
   if (t.dataset.setBool) { saveSettings({[t.dataset.setBool]: t.checked}); toast('Saqlandi'); return }
   if (t.dataset.chg && CHG[t.dataset.chg]) CHG[t.dataset.chg](t);
 });
@@ -280,13 +288,13 @@ async function boot(){
   if ('serviceWorker' in navigator && /^https?:$/.test(location.protocol)) navigator.serviceWorker.register('sw.js').catch(() => {});
   await Store.init();
   scheduleRender();
-  setInterval(() => Bot.processQueue(), 60000);
+  setInterval(() => { Bot.processQueue(); Sms.processQueue() }, 45000);
   setInterval(() => { if (state.screen === 'shell' && !modals.length && !document.activeElement?.matches?.('input,textarea,select')) renderView() }, 60000);
-  window.addEventListener('online', () => { scheduleRender(); Bot.processQueue() });
+  window.addEventListener('online', () => { scheduleRender(); Bot.processQueue(); setTimeout(() => Sms.processQueue(), 1500) });
   window.addEventListener('offline', scheduleRender);
   document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') Backup.auto(); else Upd.check() });
-  setTimeout(() => { Backup.auto(); Bot.processQueue(); Upd.check() }, 4000);
+  setTimeout(() => { Backup.auto(); Bot.processQueue(); Sms.processQueue(); Upd.check() }, 4000);
   setInterval(() => Upd.check(), 30 * 60000);
 }
-window.DOKON = {Store, Bot, Backup, Session, state, derive, Cart, dayStats, rangeStats, daySheet, flows, debtAging, debtors, computeCart, settle, createSale, createReturn, createPurchase, payDebt, cashOp, transfer, stockMove, inventoryCount, clientBal, supBal, inventoryValue, render, VIEWS, Upd, S, saveSettings};
+window.DOKON = {Store, Bot, Sms, Backup, Session, state, derive, Cart, dayStats, rangeStats, daySheet, flows, debtAging, debtors, computeCart, settle, createSale, createReturn, createPurchase, payDebt, cashOp, transfer, stockMove, inventoryCount, clientBal, supBal, inventoryValue, render, VIEWS, Upd, S, saveSettings};
 boot();
