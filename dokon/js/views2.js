@@ -1,6 +1,6 @@
 'use strict';
 /* =====================================================================
-   views2.js — ombor (mahsulotlar), kirim, yetkazib beruvchilar,
+   views2.js — ombor (mahsulotlar), kirim, ta'minotchilar,
    pul va kassa, hisobot, sozlamalar
    ===================================================================== */
 const MOVE_LBL = {kirim: 'Kirim', sotuv: 'Sotuv', qaytarish: 'Qaytarish', boshlangich: "Boshlang'ich qoldiq", chiqim: 'Hisobdan chiqarildi', inventar: 'Inventarizatsiya', qoshish: "Qo'lda qo'shildi"};
@@ -97,7 +97,7 @@ function openCount(p){
   }, onOk: el => { const m = inventoryCount(p.id, q3(num(fv(el, 'ic-q')))); toast(m ? 'Qoldiq tuzatildi' : "O'zgarish yo'q", m ? 'good' : '') }});
 }
 
-/* ===================== KIRIM (yetkazib beruvchidan xarid) ===================== */
+/* ===================== KIRIM (ta'minotchidan xarid) ===================== */
 function purRow(p){
   return `<div class="row" data-act="pur-open" data-id="${p.id}"><div class="av" style="background:var(--good-s);color:var(--good)">${I.inc}</div><div class="row-main"><div class="row-t">Kirim №${p.no}${p.supplierId ? ' · ' + esc(supName(p.supplierId)) : ''}</div><div class="row-s">${fmtDT(p.at)} · ${p.items.length} xil · ${p.items.slice(0, 3).map(i => esc(i.name)).join(', ')}</div></div><div class="row-end"><span class="row-sum">${fmtCur(p.total, p.cur)}</span>${p.debt > 0 ? `<span class="pill warn">qarz ${fmtCur(p.debt, p.cur)}</span>` : ''}</div></div>`;
 }
@@ -134,7 +134,7 @@ function openPurchase(preset = {}){
       <label class="fld" style="width:110px"><span>Narx, ${curL()}</span><input class="inp sm num" data-l="${i}" data-k="cost" value="${esc(l.cost)}" inputmode="decimal"></label>
       <label class="fld" style="width:110px"><span>Yangi sotuv narxi</span><input class="inp sm num" data-l="${i}" data-k="newPrice" value="${esc(l.newPrice)}" inputmode="decimal" placeholder="${p.priceCur === 'USD' ? '$' : "so'm"}"></label>
       <span class="row-sum num" style="min-width:90px;text-align:right" data-sum="${i}"></span><button type="button" class="icon-btn" data-x="rm" data-i="${i}" aria-label="Olib tashlash">${I.x}</button></div>` }).join('')}</div>` : `<div class="empty" style="padding:18px">${I.box}<div>Mahsulotni qidirib qo'shing yoki shtrix-kodni skanerlang</div></div>`;
-  const bodyHTML = () => `<div class="grid2 stack"><label class="fld"><span>Yetkazib beruvchi</span><div class="row-gap" style="flex-wrap:nowrap"><select class="inp" id="pf-sup"><option value="">— tanlanmagan —</option>${Store.all('dk_suppliers').map(s => `<option value="${s.id}" ${F.supplierId === s.id ? 'selected' : ''}>${esc(s.name)}</option>`).join('')}</select><button type="button" class="btn" data-x="sup-new" title="Yangi ta'minotchi">${I.plus}</button></div></label>
+  const bodyHTML = () => `<div class="grid2 stack"><label class="fld"><span>Ta'minotchi</span><div class="row-gap" style="flex-wrap:nowrap"><select class="inp" id="pf-sup"><option value="">— tanlanmagan —</option>${Store.all('dk_suppliers').map(s => `<option value="${s.id}" ${F.supplierId === s.id ? 'selected' : ''}>${esc(s.name)}</option>`).join('')}</select><button type="button" class="btn" data-x="sup-new" title="Yangi ta'minotchi">${I.plus}</button></div></label>
       <div class="fld"><span>Hisob valyutasi</span>${seg('pf-cur', [['UZS', "So'm"], ['USD', 'Dollar']], F.cur)}</div></div>
     ${F.cur === 'USD' ? `<label class="fld" style="margin-top:10px;max-width:220px"><span>Kurs (1$ = so'm)</span><input class="inp num" id="pf-rate" value="${F.rate}" inputmode="decimal"></label>` : ''}
     <div class="sec" style="position:relative"><div class="search">${I.search}<input class="inp" id="pf-q" placeholder="Mahsulot qo'shish: nomi yoki shtrix-kod…" autocomplete="off" data-noenter="1"></div><div id="pf-res" class="picker"></div>
@@ -198,7 +198,7 @@ function openPurchase(preset = {}){
   return m;
 }
 
-/* ===================== YETKAZIB BERUVCHILAR ===================== */
+/* ===================== TA'MINOTCHILAR ===================== */
 VIEWS.yetkazib = () => {
   const D = derive(), q = norm(state.yq || '').trim();
   const list = Store.all('dk_suppliers').filter(s => !q || norm(s.name).includes(q) || digits(s.phone).includes(digits(q) || '#')).map(s => ({s, b: supBal(s.id), n: (D.pursBySup.get(s.id) || []).length})).sort((a, b) => (b.b.UZS + b.b.USD * S().rate) - (a.b.UZS + a.b.USD * S().rate) || String(a.s.name).localeCompare(b.s.name));
@@ -226,19 +226,23 @@ function openSupplierForm(s = null, after){
 /* ===================== PUL VA KASSA ===================== */
 const FLOW_LBL = {sotuv: 'Sotuv', qaytim: 'Qaytim', qaytarish: 'Qaytarish', xarid: 'Xarid', undirish: "Qarz to'lovi", tolov: "Ta'minotchiga", transfer: "O'tkazma", kirim: 'Kirim', chiqim: 'Xarajat'};
 VIEWS.pul = () => {
-  const D = derive(), rate = +S().rate, kd = state.kd, tk = todayKey(), sh = daySheet(kd);
+  const D = derive(), rate = +S().rate, kd = state.kd, tk = todayKey(), sh = daySheet(kd), cash = canCash();
+  const fa = (k, v) => accCur(k) === 'USD' ? usd(v) : money(v);
   const totalUzs = ACC_KEYS.reduce((a, k) => a + conv(D.kb[k], accCur(k), 'UZS', rate), 0);
-  const cards = `<div class="acc-grid">${ACC_KEYS.map(k => `<div class="acc"><div class="row-gap">${I[ACC[k].icon]}<span class="k">${ACC[k].label}</span></div><div class="v ${D.kb[k] < 0 ? 'bad' : ''}">${tw('a-' + k, D.kb[k], accCur(k) === 'USD' ? 'usd' : 'money')}</div><div class="small muted">${accCur(k) === 'USD' ? '≈ ' + som(conv(D.kb[k], 'USD', 'UZS', rate)) : "so'm"}</div></div>`).join('')}
-    <div class="acc" style="background:var(--gold-s)"><div class="row-gap">${I.layers}<span class="k">Jami (so'mda)</span></div><div class="v gold">${tw('a-all', totalUzs, 'money')}</div><div class="small muted">1$ = ${money(rate)}</div></div></div>`;
-  const actions = `<div class="row-gap" style="margin:14px 0"><button class="btn pri" data-act="cash-op" data-k="kirim">${I.inc} Kirim</button><button class="btn" data-act="cash-op" data-k="chiqim">${I.outc} Xarajat</button><button class="btn" data-act="transfer">${I.swap} O'tkazma / valyuta almashtirish</button><button class="btn ghost" data-act="z-print">${I.printer} Kunlik hisobot (Z)</button></div>`;
+  // asosiy: naqd so'm — tenglama ko'rinishida
+  const n = 'naqd', main = `<div class="card cash-main"><div class="card-h"><h3>${I.cash} Kassadagi naqd pul</h3><span class="muted small">${kd === tk ? 'bugun' : esc(longDay(kd))}</span></div>
+    <div class="cash-eq"><div><small>Kun boshida</small><b>${money(sh.open[n])}</b></div><span class="op">+</span><div class="in"><small><i class="sg">+</i>Kirdi</small><b>${money(sh.inc[n])}</b></div><span class="op">−</span><div class="out"><small><i class="sg">−</i>Chiqdi</small><b>${money(sh.out[n])}</b></div><span class="op">=</span><div class="res"><small><i class="sg">=</i>${kd === tk ? 'Hozir kassada' : 'Kun oxirida'}</small><b>${tw('pul-n-' + kd, sh.close[n], 'money')}</b></div></div>
+    <p class="help" style="margin:10px 0 0">«Kirdi» — sotuv va qarz to'lovlaridan tushgan naqd; «Chiqdi» — qaytim, xarajat, ta'minotchiga to'lov va olib qo'yilgan pul. Kassani sanab ko'ring: shu summa chiqishi kerak.</p></div>`;
+  const others = `<div class="acc-grid">${ACC_KEYS.filter(k => k !== 'naqd').map(k => `<div class="acc"><div class="row-gap">${I[ACC[k].icon]}<span class="k">${ACC[k].label}</span></div><div class="v ${D.kb[k] < 0 ? 'bad' : ''}">${tw('a-' + k, D.kb[k], accCur(k) === 'USD' ? 'usd' : 'money')}</div><div class="small muted">${(() => { const t = kd === tk ? sh : daySheet(tk); return t.inc[k] || t.out[k] ? `bugun: <span class="good">+${fa(k, t.inc[k])}</span> / <span class="bad">−${fa(k, t.out[k])}</span>` : "bugun harakat yo'q" })()}${accCur(k) === 'USD' && D.kb[k] ? ' · ≈ ' + money(conv(D.kb[k], 'USD', 'UZS', rate)) : ''}</div></div>`).join('')}
+    <div class="acc total"><div class="row-gap">${I.layers}<span class="k">Hammasi (so'mda)</span></div><div class="v gold">${tw('a-all', totalUzs, 'money')}</div><div class="small muted">1$ = ${money(rate)}</div></div></div>`;
+  const actions = cash ? `<div class="qa-grid" style="margin:14px 0">${quickTile('outc', 'Xarajat', 'ijara, oylik, yo\'l…', 'data-act="cash-op" data-k="chiqim"')}${quickTile('inc', 'Pul qo\'shish', 'kassaga kirim', 'data-act="cash-op" data-k="kirim"')}${quickTile('swap', "O'tkazma", 'naqd ↔ karta, $ ↔ so\'m', 'data-act="transfer"')}${quickTile('printer', 'Kunlik hisobot', 'Z-hisobot chop', 'data-act="z-print"')}</div>` : `<div class="row-gap" style="margin:14px 0"><button class="btn" data-act="z-print">${I.printer} Kunlik hisobot (Z)</button><span class="help">Xarajat va o'tkazmalarni administrator kiritadi.</span></div>`;
   const nav = `<div class="toolbar"><button class="icon-btn" data-act="kd" data-k="-1" aria-label="Oldingi kun">${I.left}</button><input class="inp sm" type="date" data-bind="kd" value="${kd}" style="width:auto" max="${tk}"><button class="icon-btn" data-act="kd" data-k="1" ${kd >= tk ? 'disabled' : ''} aria-label="Keyingi kun">${I.right}</button><b style="margin-left:6px">${longDay(kd)}</b>${kd !== tk ? `<button class="btn sm ghost" data-act="kd" data-k="0">Bugun</button>` : ''}</div>`;
-  const fmtA = (k, v) => accCur(k) === 'USD' ? usd(v) : money(v);
-  const table = `<div class="card scroll"><table class="tbl"><thead><tr><th>Hisob</th><th class="r">Kun boshida</th><th class="r">Kirim</th><th class="r">Chiqim</th><th class="r">Kun oxirida</th></tr></thead><tbody>${ACC_KEYS.map(k => `<tr style="cursor:default"><td>${ACC[k].short}</td><td class="r">${fmtA(k, sh.open[k])}</td><td class="r good">${sh.inc[k] ? '+' + fmtA(k, sh.inc[k]) : '—'}</td><td class="r bad">${sh.out[k] ? '−' + fmtA(k, sh.out[k]) : '—'}</td><td class="r"><b>${fmtA(k, sh.close[k])}</b></td></tr>`).join('')}</tbody></table></div>`;
-  const journal = sh.rows.length ? `<div class="list">${sh.rows.map(x => { const act = x.col === 'dk_sales' ? `data-act="sale-open" data-id="${x.ref}"` : x.col === 'dk_returns' ? `data-act="sale-open" data-id="${Store.get('dk_returns', x.ref)?.saleId}"` : x.col === 'dk_purchases' ? `data-act="pur-open" data-id="${x.ref}"` : x.col === 'dk_cash' && Session.isAdmin() ? `data-act="cash-open" data-id="${x.ref}"` : 'style="cursor:default"'; return `<div class="row" ${act}><div class="av" style="background:${x.amount > 0 ? 'var(--good-s)' : 'var(--bad-s)'};color:${x.amount > 0 ? 'var(--good)' : 'var(--bad)'}">${I[ACC[x.acc].icon]}</div><div class="row-main"><div class="row-t">${esc(x.label)}</div><div class="row-s">${fmtTime(x.at)} · ${FLOW_LBL[x.kind] || x.kind} · ${ACC[x.acc].short}</div></div><div class="row-end"><span class="row-sum ${x.amount > 0 ? 'good' : 'bad'}">${x.amount > 0 ? '+' : '−'}${fmtA(x.acc, Math.abs(x.amount))}</span></div></div>` }).join('')}</div>` : empty('wallet', "Bu kunda pul harakati yo'q");
-  const r = dayStats(kd);
+  const table = `<div class="card scroll"><div class="card-h"><h3>Barcha hisoblar</h3></div><table class="tbl"><thead><tr><th>Hisob</th><th class="r">Kun boshida</th><th class="r">+ Kirdi</th><th class="r">− Chiqdi</th><th class="r">= Kun oxirida</th></tr></thead><tbody>${ACC_KEYS.map(k => `<tr style="cursor:default"><td>${ACC[k].short}</td><td class="r">${fa(k, sh.open[k])}</td><td class="r good">${sh.inc[k] ? '+' + fa(k, sh.inc[k]) : '—'}</td><td class="r bad">${sh.out[k] ? '−' + fa(k, sh.out[k]) : '—'}</td><td class="r"><b>${fa(k, sh.close[k])}</b></td></tr>`).join('')}</tbody></table></div>`;
+  const journal = sh.rows.length ? `<div class="list">${sh.rows.map(x => { const act = x.col === 'dk_sales' ? `data-act="sale-open" data-id="${x.ref}"` : x.col === 'dk_returns' ? `data-act="sale-open" data-id="${Store.get('dk_returns', x.ref)?.saleId}"` : x.col === 'dk_purchases' ? `data-act="pur-open" data-id="${x.ref}"` : x.col === 'dk_cash' && Session.isAdmin() ? `data-act="cash-open" data-id="${x.ref}"` : 'style="cursor:default"'; return `<div class="row" ${act}><div class="av" style="background:${x.amount > 0 ? 'var(--good-s)' : 'var(--bad-s)'};color:${x.amount > 0 ? 'var(--good)' : 'var(--bad)'}">${x.amount > 0 ? I.inc : I.outc}</div><div class="row-main"><div class="row-t">${esc(x.label)}</div><div class="row-s">${fmtTime(x.at)} · ${FLOW_LBL[x.kind] || x.kind} · ${ACC[x.acc].short}</div></div><div class="row-end"><span class="row-sum ${x.amount > 0 ? 'good' : 'bad'}">${x.amount > 0 ? '+' : '−'}${fa(x.acc, Math.abs(x.amount))}</span></div></div>` }).join('')}</div>` : empty('wallet', "Bu kunda pul harakati yo'q");
+  const r = dayStats(kd), see = Session.seeCost();
   const exp = new Map(); for (const c of D.byDay.cash.get(kd) || []) if (c.type === 'chiqim') exp.set(c.cat || 'Boshqa', (exp.get(c.cat || 'Boshqa') || 0) + c.uzs);
-  return cards + actions + nav + `<div class="cols"><div>${table}<div class="sec"><div class="sec-h"><h3>Kun jurnali</h3><span class="muted small">${sh.rows.length} ta</span></div>${journal}</div></div>
-    <div><div class="card"><div class="card-h"><h3>Kun xulosasi</h3></div><dl class="kv"><dt>Savdo (sof)</dt><dd>${som(r.sales)}</dd><dt>Cheklar</dt><dd>${r.receipts}</dd><dt>Nasiyaga berildi</dt><dd>${som(r.newDebt)}</dd><dt>Qarz undirildi</dt><dd>${som(r.collected)}</dd><dt>Xarajatlar</dt><dd>${som(r.expenses)}</dd>${Session.seeCost() ? `<dt>Yalpi foyda</dt><dd class="good">${som(r.profit)}</dd><dt>Sof foyda</dt><dd class="${r.net >= 0 ? 'good' : 'bad'}">${som(r.net)}</dd>` : ''}</dl></div>
+  return main + others + actions + nav + `<div class="cols"><div>${table}<div class="sec"><div class="sec-h"><h3>Pul harakatlari</h3><span class="muted small">${sh.rows.length} ta</span></div>${journal}</div></div>
+    <div><div class="card"><div class="card-h"><h3>Kun xulosasi</h3></div><dl class="kv"><dt>Sotildi (sof)</dt><dd>${som(r.sales)}</dd><dt>Cheklar</dt><dd>${r.receipts}</dd><dt>Nasiyaga berildi</dt><dd>${som(r.newDebt)}</dd><dt>Qarz qaytdi</dt><dd>${som(r.collected)}</dd><dt>Xarajatlar</dt><dd>${som(r.expenses)}</dd>${see ? `<dt>Yalpi foyda</dt><dd class="good">${som(r.profit)}</dd><dt>Sof foyda</dt><dd class="${r.net >= 0 ? 'good' : 'bad'}">${som(r.net)}</dd>` : ''}</dl></div>
     ${exp.size ? `<div class="card"><div class="card-h"><h3>Xarajatlar</h3></div>${hbars([...exp].sort((a, b) => b[1] - a[1]), money)}</div>` : ''}</div></div>`;
 };
 function openCashOp(type){
@@ -278,6 +282,13 @@ VIEWS.hisobot = () => {
     ${see ? `<div class="stat"><div class="k">${I.sparkle}Yalpi foyda</div><div class="v good">${tw('r2', t.profit, 'money')}</div><div class="s">ustama ${mg}% · tannarx ${money(t.cogs)}</div></div><div class="stat"><div class="k">${I.outc}Xarajatlar</div><div class="v">${money(t.expenses)}</div><div class="s">ijara, oylik…</div></div><div class="stat"><div class="k">${I.check}Sof foyda</div><div class="v ${t.net >= 0 ? 'good' : 'bad'}">${tw('r4', t.net, 'money')}</div><div class="s">foyda − xarajat</div></div>`
       : `<div class="stat"><div class="k">${I.ret}Qaytarishlar</div><div class="v">${money(t.ret)}</div><div class="s">so'm</div></div>`}</div>
   <div class="minis four" style="margin-top:12px"><div class="mini"><div class="k">Chegirmalar</div><div class="v">${money(t.discount)}</div></div><div class="mini"><div class="k">Qaytarishlar</div><div class="v">${money(t.ret)}</div></div><div class="mini"><div class="k">Nasiyaga berildi</div><div class="v">${money(t.newDebt)}</div></div><div class="mini"><div class="k">Qarz undirildi</div><div class="v">${money(t.collected)}</div></div></div>`;
+  const profitEq = see ? `<div class="card" style="margin-top:14px"><div class="card-h"><h3>Foyda qanday hisoblandi</h3></div><div class="eqn big">
+      <div class="eq-row"><span>Sotildi <small>(chegirma va qaytarishlar ayirilgan)</small></span><b>${money(t.sales)}</b></div>
+      <div class="eq-row minus"><span>− Tannarx <small>(sotilgan molni olib kelish narxi)</small></span><b>${money(t.cogs)}</b></div>
+      <div class="eq-row total good"><span>= Yalpi foyda</span><b>${money(t.profit)}</b></div>
+      <div class="eq-row minus"><span>− Xarajatlar <small>(ijara, oylik, yo'l…)</small></span><b>${money(t.expenses)}</b></div>
+      <div class="eq-row total ${t.net >= 0 ? 'good' : 'bad'}"><span>= Sof foyda <small>(qo'lingizda qolgani)</small></span><b>${money(t.net)} so'm</b></div></div>
+      ${t.newDebt ? `<p class="help" style="margin:10px 0 0">${I.info} Bu davrda ${money(t.newDebt)} so'm nasiyaga berilgan — foydaga kiradi, lekin pul hali kassaga tushmagan.</p>` : ''}</div>` : '';
   const days = t.days.map(x => x[0]);
   const chart = days.length > 1 ? `<div class="card" style="margin-top:14px"><div class="card-h"><h3>Kunlik savdo</h3></div>${barsHTML(days.slice(-31), days.slice(-31).map(d => dayStats(d).sales), som, 'rep-day')}</div>` : '';
   const prows = [...t.byProd.values()].sort((a, b) => b.sum - a.sum);
@@ -290,7 +301,7 @@ VIEWS.hisobot = () => {
     ${Session.isAdmin() ? `<div class="card"><div class="card-h"><h3>Hodimlar bo'yicha</h3></div>${hbars(empRows, money)}</div>` : ''}
     ${see && exp.size ? `<div class="card"><div class="card-h"><h3>Xarajatlar</h3></div>${hbars([...exp].sort((a, b) => b[1] - a[1]), money)}</div>` : ''}
     ${see ? `<div class="card"><div class="card-h"><h3>Ombor qiymati (hozir)</h3></div><dl class="kv"><dt>Tannarxda</dt><dd>${som(inv.cost)}</dd><dt>Sotuv narxida</dt><dd>${som(inv.sale)}</dd><dt>Kutilayotgan foyda</dt><dd class="good">${som(inv.sale - inv.cost)}</dd></dl></div>` : ''}`;
-  return head + stats + chart + `<div class="cols" style="grid-template-columns:1.3fr 1fr">${prod}<div>${side}</div></div>`;
+  return head + stats + profitEq + chart + `<div class="cols" style="grid-template-columns:1.3fr 1fr">${prod}<div>${side}</div></div>`;
 };
 function salesCSV(){
   const [from, to] = periodRange(state.rp), rows = [['Sana', 'Vaqt', 'Chek', 'Mijoz', 'Mahsulot', 'Miqdor', 'Birlik', 'Narx', 'Chegirma', 'Summa', 'Kassir']];
@@ -321,10 +332,12 @@ VIEWS.sozlamalar = () => {
       <div class="row-gap" style="margin-top:10px"><input class="inp sm" id="un-name" placeholder="Yangi birlik: metr, pachka, juft…" style="flex:1"><label class="switch"><input type="checkbox" id="un-frac"> kasr</label><button class="btn sm" data-act="unit-add">${I.plus}</button></div></div>
     <div class="card"><div class="card-h"><h3>Kategoriyalar</h3></div><div class="chips wrap">${(st.cats || []).map(c => `<span class="chip">${esc(c)} <a href="#" data-act="cat-del" data-k="cats" data-v="${esc(c)}" style="color:inherit;margin-left:4px">×</a></span>`).join('')}</div><div class="row-gap" style="margin-top:8px"><input class="inp sm" id="cat-new" placeholder="Mahsulot kategoriyasi" style="flex:1"><button class="btn sm" data-act="cat-add" data-k="cats" data-in="cat-new">${I.plus}</button></div>
       <div class="small muted" style="margin:14px 0 6px">Xarajat turlari</div><div class="chips wrap">${(st.expCats || []).map(c => `<span class="chip">${esc(c)} <a href="#" data-act="cat-del" data-k="expCats" data-v="${esc(c)}" style="color:inherit;margin-left:4px">×</a></span>`).join('')}</div><div class="row-gap" style="margin-top:8px"><input class="inp sm" id="exp-new" placeholder="Xarajat turi" style="flex:1"><button class="btn sm" data-act="cat-add" data-k="expCats" data-in="exp-new">${I.plus}</button></div></div>
-    <div class="card"><div class="card-h"><h3>Sotuv qoidalari</h3></div><div style="display:flex;flex-direction:column;gap:10px">
-      <p class="help" style="margin:0">Omborda yo'q mahsulot sotilmaydi va savatga qoldiqdan ortiq qo'shib bo'lmaydi.</p>
-      <label class="fld"><span>Standart minimal qoldiq (ogohlantirish)</span><input class="inp num" data-set="lowDefault" value="${st.lowDefault}" inputmode="decimal" style="max-width:160px"></label>
-      ${sw('kassirPrice', "Kassir narxni o'zgartira oladi")}${sw('kassirDisc', 'Kassir chegirma bera oladi')}</div></div>
+    <div class="card"><div class="card-h"><h3>${I.shield} Xavfsizlik</h3></div><div style="display:flex;flex-direction:column;gap:10px">
+      <label class="fld"><span>Ishlatilmasa avtomatik qulflash</span><select class="inp" data-set="autoLock" style="max-width:240px">${[[0, "O'chiq"], [2, '2 daqiqa'], [5, '5 daqiqa'], [10, '10 daqiqa'], [30, '30 daqiqa'], [60, '1 soat']].map(([v, l]) => `<option value="${v}" ${+st.autoLock === v ? 'selected' : ''}>${l}</option>`).join('')}</select></label>
+      ${sw('retAdmin', "Qaytarish uchun administrator PIN-kodi kerak")}${sw('cashAdmin', "Xarajat va o'tkazmalarni faqat administrator kiritadi")}${sw('kassirPrice', "Kassir narxni o'zgartira oladi")}${sw('kassirDisc', 'Kassir chegirma bera oladi')}
+      <ul class="help" style="margin:4px 0 0;padding-left:18px"><li>PIN-kodlar shifrlangan (PBKDF2) — hech kim ko'ra olmaydi.</li><li>5 marta noto'g'ri PIN — kirish vaqtincha bloklanadi.</li><li>Chekni bekor qilish, o'chirish va zaxiradan tiklash PIN bilan tasdiqlanadi.</li><li>Omborda yo'q mahsulot sotilmaydi.</li></ul>
+      <button class="btn" data-act="log-open" style="align-self:flex-start">${I.history} Faoliyat jurnali (kim nima qildi)</button></div></div>
+    <div class="card"><div class="card-h"><h3>Ombor ogohlantirishi</h3></div><label class="fld"><span>Standart minimal qoldiq</span><input class="inp num" data-set="lowDefault" value="${st.lowDefault}" inputmode="decimal" style="max-width:160px"></label><p class="help" style="margin-bottom:0">Qoldiq shundan kam bo'lsa mahsulot «kam qoldi» deb ko'rsatiladi (har bir mahsulotda alohida ham belgilash mumkin).</p></div>
   </div>
   <div>
     ${smsCardHTML()}
@@ -354,7 +367,7 @@ function smsCardHTML(){
       <div class="grid2"><label class="fld"><span>SMS ketadigan raqam (SIM)</span><input class="inp" type="tel" data-set="smsFrom" value="${esc(st.smsFrom ? fmtPhone(st.smsFrom) : '')}" placeholder="+998 99 302 99 97"></label>
       <label class="fld"><span>httpSMS API kalit</span><input class="inp" type="password" data-set="smsKey" value="${esc(st.smsKey || '')}" placeholder="API key" autocomplete="off"></label></div>
       <div class="row-gap" style="margin-top:10px"><button class="btn pri" data-act="sms-test" ${ok ? '' : 'disabled'}>${I.send} Sinov SMS</button></div>`
-    : mode === 'manual' ? `<p class="help" style="margin-top:0">Sotuvdan keyin telefonning SMS ilovasi tayyor matn bilan ochiladi — faqat «Yuborish»ni bosasiz. SMS shu telefon raqamidan ketadi. Kompyuterda chek oynasidagi «SMS yuborish» tugmasi orqali.</p>${sw('smsAutoOpen', "Telefonda sotuvdan keyin SMS ilovasini o'zi ochsin")}` : `<p class="help" style="margin-top:0">SMS yuborilmaydi.</p>`}
+    : mode === 'manual' ? `<p class="help" style="margin-top:0">Sotuvdan keyin ekranda katta yashil «Mijozga SMS yuborish» tugmasi chiqadi: bosasiz — telefonning SMS ilovasi tayyor matn bilan ochiladi, «Yuborish»ni bosasiz. SMS shu telefon raqamidan ketadi. Kompyuterda chek oynasidagi «SMS yuborish» tugmasi orqali.</p>${sw('smsAutoOpen', "Telefonda sotuvdan keyin SMS ilovasini o'zi ochsin (ixtiyoriy)")}` : `<p class="help" style="margin-top:0">SMS yuborilmaydi.</p>`}
     ${mode !== 'off' ? `<div style="display:flex;flex-direction:column;gap:8px;margin-top:12px">${sw('smsReceipt', 'Har bir sotuvdan keyin mijozga SMS (chek)')}${mode === 'auto' ? sw('smsDebt', "Qarz to'langanda mijozga SMS") + sw('smsLow', 'Mahsulot kam qolsa administratorga SMS') : ''}</div>
     <details style="margin-top:12px"><summary>SMS matni</summary><textarea class="inp" data-set="smsTpl" rows="3" style="margin-top:8px" data-noenter="1" placeholder="${esc(DEFAULT_SMS_TPL)}">${esc(st.smsTpl || '')}</textarea>
       <p class="help">O'zgaruvchilar: {dokon} {chek} {sana} {jami} {tolandi} {qarz} {nasiya} {muddat} {umumiy_qarz} {mahsulotlar} {mijoz} {tel}</p></details>
@@ -372,14 +385,15 @@ function openRate(){
   const st = S();
   formModal({title: 'Dollar kursi', cls: 'sm', body: `<label class="fld"><span>1$ = so'm</span><input class="inp big num" id="rt-v" inputmode="decimal" value="${st.rate}" autofocus></label><p class="help">${st.rateAt ? 'Oxirgi yangilanish: ' + fmtDT(st.rateAt) + '. ' : ''}Dollarda narxlangan mahsulotlar va dollar to'lovlar shu kursda hisoblanadi. Avvalgi sotuvlar o'z kursida qoladi.</p>${(st.rateHist || []).length ? `<div class="small muted">Tarix: ${st.rateHist.slice(-6).reverse().map(h => `${money(h.r)} (${fmtDate(h.at)})`).join(' · ')}</div>` : ''}`, onOk: el => {
     const v = num(fv(el, 'rt-v')); if (!(v > 100)) { toast("Kursni to'g'ri kiriting", 'bad'); return false }
-    if (v !== +st.rate) saveSettings({rate: v, rateAt: Date.now(), rateHist: [...(st.rateHist || []), {r: +st.rate, at: st.rateAt || Date.now()}].slice(-30)});
+    if (v !== +st.rate) { saveSettings({rate: v, rateAt: Date.now(), rateHist: [...(st.rateHist || []), {r: +st.rate, at: st.rateAt || Date.now()}].slice(-30)}); logEv('kurs', `Dollar kursi: ${money(st.rate)} → ${money(v)}`) }
     toast('Kurs: 1$ = ' + money(v), 'good');
   }});
 }
 function openFbConnect(){
   formModal({title: 'Firebase serverga ulash', ok: 'Ulash', okIcon: I.cloud, body: `<ol class="help" style="padding-left:18px;margin-top:0"><li><b>console.firebase.google.com</b> → yangi loyiha.</li><li><b>Firestore Database</b> → Create database.</li><li><b>Authentication</b> → Sign-in method → <b>Anonymous</b>ni yoqing.</li><li>Project settings → Your apps → Web (&lt;/&gt;) → config'ni nusxalab pastga qo'ying.</li></ol><textarea class="inp" id="fb-cfg" rows="8" data-noenter="1" placeholder='const firebaseConfig = { apiKey: "...", projectId: "...", appId: "..." };'></textarea>`, onOk: el => {
     const cfg = parseFbConfig(fv(el, 'fb-cfg')); if (!cfg) { toast("Config topilmadi — apiKey va projectId bo'lishi kerak", 'bad'); return false }
-    LS.set('fb_config', JSON.stringify(cfg)); LS.del('force_local'); toast('Ulanmoqda…'); setTimeout(() => location.reload(), 400);
+    LS.set('fb_config', JSON.stringify(cfg)); LS.del('force_local'); if (!LS.get('shop_key')) LS.set('shop_key', (uid() + uid() + uid()).replace(/[^a-z0-9]/g, ''));
+    logEv('server', `Server ulandi: ${cfg.projectId}`); toast('Ulanmoqda…'); setTimeout(() => location.reload(), 400);
   }});
 }
 function parseFbConfig(txt){
@@ -404,4 +418,14 @@ async function botConnect(t){
     saveSettings({botUsername: me.username}); state.botTok = ''; LS.del('bot_off'); LS.del('bot_offset'); Bot.tick();
     toast(`Bot ulandi: @${me.username} ✓`, 'good');
   } catch (e) { saveSettings({botToken: prev || ''}); toast('Bot ulanmadi: ' + e.message, 'bad') }
+}
+
+/* ===================== faoliyat jurnali ===================== */
+const LOG_LBL = {kirish: ['Kirish', 'user'], xavf: ['Xavf', 'alert'], ochirish: ["O'chirish", 'trash'], qaytarish: ['Qaytarish', 'ret'], chegirma: ['Chegirma', 'percent'], narx: ['Narx', 'tag'], nasiya: ['Nasiya', 'book'], muddat: ['Muddat', 'cal'], ombor: ['Ombor', 'box'], kurs: ['Kurs', 'dollar'], hodim: ['Hodim', 'user'], ruxsat: ['Ruxsat', 'shield'], zaxira: ['Zaxira', 'db'], server: ['Server', 'cloud'], sozlama: ['Sozlama', 'gear']};
+function openLog(){
+  let f = '', lim = 150;
+  const html = () => { const all = Store.all('dk_log').sort((a, b) => b.at - a.at), xs = all.filter(l => !f || l.type === f); return `<div class="chips" style="margin-bottom:10px"><button class="chip ${!f ? 'on' : ''}" data-x="f" data-v="">Hammasi</button>${['xavf', 'ochirish', 'qaytarish', 'narx', 'chegirma', 'nasiya', 'kirish'].map(k => `<button class="chip ${f === k ? 'on' : ''}" data-x="f" data-v="${k}">${LOG_LBL[k][0]}</button>`).join('')}</div>${xs.length ? `<div class="list">${xs.slice(0, lim).map(l => `<div class="row" style="cursor:default"><div class="av" style="${l.type === 'xavf' || l.type === 'ochirish' ? 'background:var(--bad-s);color:var(--bad)' : ''}">${I[(LOG_LBL[l.type] || ['', 'info'])[1]]}</div><div class="row-main"><div class="row-t" style="white-space:normal">${esc(l.text)}</div><div class="row-s">${fmtDT(l.at)} · ${esc(empName(l.by) || '—')}</div></div></div>`).join('')}</div>${xs.length > lim ? `<button class="btn block" style="margin-top:10px" data-x="more">Yana ko'rsatish</button>` : ''}` : empty('history', "Hali yozuv yo'q")}` };
+  openModal(`<div class="mh"><h2>Faoliyat jurnali</h2><button class="icon-btn" data-act="close" aria-label="Yopish">${I.x}</button></div><div class="mb" id="lg-b">${html()}</div>`, {onMount: (el) => {
+    el.addEventListener('click', e => { const b = e.target.closest('[data-x]'); if (!b) return; if (b.dataset.x === 'f') { f = b.dataset.v; lim = 150 } if (b.dataset.x === 'more') lim += 300; $('#lg-b', el).innerHTML = html() });
+  }});
 }

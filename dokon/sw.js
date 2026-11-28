@@ -1,7 +1,7 @@
 // PASO Do'kon — offline kesh (service worker)
-const CACHE = 'dokon-v1.1.1';
+const CACHE = 'dokon-v1.2.0';
 const FB = 'https://www.gstatic.com/firebasejs/10.12.2/';
-const V = '?v=1.1.1';
+const V = '?v=1.2.0';
 const CORE = ['./', './index.html', './manifest.webmanifest', './icon-192.png', './icon-512.png', './apple-touch-icon.png', './styles.css' + V,
   ...['logo', 'core', 'logic', 'views', 'views2', 'pos', 'boot'].map(f => `./js/${f}.js${V}`),
   ...['latin', 'cyrillic'].flatMap(s => [600, 700].map(w => `./fonts/montserrat-${s}-${w}-normal.woff2`))];

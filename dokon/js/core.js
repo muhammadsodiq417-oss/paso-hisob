@@ -4,13 +4,13 @@
    core.js: yordamchilar, ma'lumotlar ombori (Firebase + offline), UI asoslari
    ===================================================================== */
 const APP_NAME = "PASO Do'kon";
-const APP_VERSION = '1.1.1';
-const SCHEMA = 1;
+const APP_VERSION = '1.2.0';
+const SCHEMA = 2;   // 2: PIN-kodlar xeshlangan
 // Firebase server sozlamasi (alohida "paso-dokon" loyihasi). null bo'lsa — lokal rejim.
 const EMBEDDED_FIREBASE_CONFIG = null;
 const FB_VERSION = '10.12.2';
 const FB_BASE = `https://www.gstatic.com/firebasejs/${FB_VERSION}`;
-const COLS = ['dk_products', 'dk_clients', 'dk_suppliers', 'dk_sales', 'dk_returns', 'dk_purchases', 'dk_moves', 'dk_cash', 'dk_debtpay', 'dk_employees', 'dk_settings'];
+const COLS = ['dk_products', 'dk_clients', 'dk_suppliers', 'dk_sales', 'dk_returns', 'dk_purchases', 'dk_moves', 'dk_cash', 'dk_debtpay', 'dk_employees', 'dk_settings', 'dk_log'];
 
 /* ===================== utils ===================== */
 const $ = (s, r = document) => r.querySelector(s);
@@ -107,6 +107,12 @@ const P = {
   percent: '<line x1="19" y1="5" x2="5" y2="19"/><circle cx="6.5" cy="6.5" r="2.5"/><circle cx="17.5" cy="17.5" r="2.5"/>',
   history: '<polyline points="1 4 1 10 7 10"/><path d="M3.51 15a9 9 0 1 0 2.13-9.36L1 10"/><polyline points="12 7 12 12 15 14"/>',
   clock: '<circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/>',
+  lock: '<rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/>',
+  shield: '<path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/>',
+  cal: '<rect x="3" y="4" width="18" height="18" rx="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/>',
+  book: '<path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"/><path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"/>',
+  info: '<circle cx="12" cy="12" r="10"/><line x1="12" y1="16" x2="12" y2="12"/><line x1="12" y1="8" x2="12.01" y2="8"/>',
+  eq: '<line x1="5" y1="9" x2="19" y2="9"/><line x1="5" y1="15" x2="19" y2="15"/>',
   link: '<path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/>',
   copy: '<rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/>',
   grid: '<rect x="3" y="3" width="7" height="7"/><rect x="14" y="3" width="7" height="7"/><rect x="14" y="14" width="7" height="7"/><rect x="3" y="14" width="7" height="7"/>',
@@ -159,7 +165,10 @@ const Store = {
   mode: 'local', fallback: false, ready: false, ver: 0,
   data: Object.fromEntries(COLS.map(c => [c, new Map()])),
   loaded: new Set(), synced: new Set(), pending: new Set(),
-  cloudError: null, fb: null, projectId: null, unsubs: [], listenErr: null,
+  cloudError: null, fb: null, projectId: null, unsubs: [], listenErr: null, shop: null,
+  // Serverda ma'lumotlar «dokon/<maxfiy kalit>/...» ichida: kalitni bilmagan odam o'qiy olmaydi
+  colRef(col){ const {fs, db} = this.fb; return this.shop ? fs.collection(db, 'dokon', this.shop, col) : fs.collection(db, col) },
+  docRef(col, id){ const {fs, db} = this.fb; return this.shop ? fs.doc(db, 'dokon', this.shop, col, id) : fs.doc(db, col, id) },
   all(col){ const out = []; for (const d of this.data[col].values()) if (!d.deleted) out.push(d); return out },
   get(col, id){ return id ? this.data[col].get(id) : undefined },
   save(col, patch, opt = {}){
@@ -178,8 +187,7 @@ const Store = {
   write(col, id, obj){
     const clean = JSON.parse(JSON.stringify(obj));
     if (this.mode === 'cloud') {
-      const {fs, db} = this.fb;
-      fs.setDoc(fs.doc(db, col, id), clean, {merge: true}).catch(e => { console.error(e); toast('Serverga yozilmadi: ' + (e.code || e.message), 'bad') });
+      this.fb.fs.setDoc(this.docRef(col, id), clean, {merge: true}).catch(e => { console.error(e); toast('Serverga yozilmadi: ' + (e.code || e.message), 'bad') });
     } else {
       IDB.put('docs', col + '/' + id, clean).catch(e => toast('Saqlashda xato: ' + e.message, 'bad'));
       if (this.fallback) LS.set('local_dirty', '1');
@@ -206,7 +214,7 @@ const Store = {
     let db;
     try { db = fsM.initializeFirestore(app, {localCache: fsM.persistentLocalCache({tabManager: fsM.persistentMultipleTabManager()})}) }
     catch (e) { console.warn('Doimiy kesh yoqilmadi', e); db = fsM.getFirestore(app) }
-    this.fb = {app, db, fs: fsM, auth: authM}; this.mode = 'cloud'; this.projectId = cfg.projectId;
+    this.fb = {app, db, fs: fsM, auth: authM}; this.mode = 'cloud'; this.projectId = cfg.projectId; this.shop = LS.get('shop_key') || null;
     try {
       const auth = authM.getAuth(app);
       const user = await withTimeout(new Promise(res => { const un = authM.onAuthStateChanged(auth, u => { un(); res(u) }) }), 6000, 'auth').catch(() => null);
@@ -216,14 +224,14 @@ const Store = {
     this.listen();
   },
   listen(){
-    const {fs, db} = this.fb;
+    const {fs} = this.fb;
     this.unsubs.forEach(u => u()); this.unsubs = []; this.listenErr = null; this.cloudError = null;
     for (const col of COLS) {
-      const un = fs.onSnapshot(fs.collection(db, col), {includeMetadataChanges: true}, snap => {
+      const un = fs.onSnapshot(this.colRef(col), {includeMetadataChanges: true}, snap => {
         let real = false;
         for (const ch of snap.docChanges()) {
           if (ch.type === 'removed') this.data[col].delete(ch.doc.id); else this.data[col].set(ch.doc.id, {...ch.doc.data(), id: ch.doc.id});
-          if (!(col === 'dk_settings' && ch.doc.id === 'botLease')) real = true;
+          if (!(col === 'dk_settings' && ch.doc.id === 'botLease') && col !== 'dk_log') real = true;
         }
         const first = !this.loaded.has(col), wasSynced = this.synced.has(col), wasReady = this.ready;
         this.loaded.add(col);
@@ -298,7 +306,7 @@ const Backup = {
 /* ===================== sessiya va rollar ===================== */
 const ROLES = {
   admin: {label: 'Administrator', views: '*'},
-  kassir: {label: 'Kassir', views: ['bosh', 'kassa', 'sotuvlar', 'mijozlar', 'nasiya', 'ombor', 'profil']},
+  kassir: {label: 'Kassir', views: ['bosh', 'kassa', 'sotuvlar', 'pul', 'mijozlar', 'nasiya', 'ombor', 'profil']},
   omborchi: {label: 'Omborchi', views: ['bosh', 'ombor', 'kirim', 'yetkazib', 'profil']},
 };
 const Session = {
@@ -309,6 +317,35 @@ const Session = {
   seeCost(){ return this.isAdmin() || this.user?.role === 'omborchi' },
   set(id){ this.id = id; id ? LS.set('session', id) : LS.del('session') },
 };
+
+/* ===================== xavfsizlik ===================== */
+const Sec = {
+  // PIN ochiq saqlanmaydi: PBKDF2 (60 000 marta SHA-256) + har hodimga alohida tuz
+  async hash(pin, salt){
+    if (!window.crypto?.subtle) return 'p:' + salt + ':' + pin;
+    const k = await crypto.subtle.importKey('raw', new TextEncoder().encode(String(pin)), 'PBKDF2', false, ['deriveBits']);
+    const b = await crypto.subtle.deriveBits({name: 'PBKDF2', salt: new TextEncoder().encode('paso-dokon:' + salt), iterations: 60000, hash: 'SHA-256'}, k, 256);
+    return [...new Uint8Array(b)].map(x => x.toString(16).padStart(2, '0')).join('');
+  },
+  async pinFields(pin){ const salt = uid() + uid(); return {pinSalt: salt, pinHash: await this.hash(pin, salt), pin: null} },
+  async check(emp, pin){
+    if (!emp || !/^\d{4}$/.test(String(pin))) return false;
+    if (emp.pinHash) return (await this.hash(pin, emp.pinSalt)) === emp.pinHash;
+    if (emp.pin != null && String(emp.pin) === String(pin)) { Store.save('dk_employees', {id: emp.id, ...(await this.pinFields(pin))}, {silent: true}); return true }
+    return false;
+  },
+  // 5 marta noto'g'ri PIN -> blok: 30 s, 1 min, 2 min, 4 min…
+  lock(id){ return LS.json('pinfail_' + id, {n: 0, until: 0, lv: 0}) },
+  lockLeft(id){ return Math.max(0, Math.ceil((this.lock(id).until - Date.now()) / 1000)) },
+  fail(id){
+    const l = this.lock(id); l.n++;
+    if (l.n >= 5) { l.lv = (l.lv || 0) + 1; const sec = 30 * Math.pow(2, Math.min(l.lv, 6) - 1); l.until = Date.now() + sec * 1000; l.n = 0; logEv('xavf', `5 marta noto'g'ri PIN kiritildi (${Store.get('dk_employees', id)?.name || ''}) — ${sec} soniya bloklandi`) }
+    LS.set('pinfail_' + id, JSON.stringify(l)); return l;
+  },
+  ok(id){ LS.del('pinfail_' + id) },
+};
+// Faoliyat jurnali: kim, qachon, nima qildi (o'chirish, qaytarish, narx, kirish…)
+function logEv(type, text, ref = ''){ try { if (!Store.ready) return; const now = Date.now(); Store.save('dk_log', {type, text: String(text).slice(0, 300), ref, by: Session.id || '', at: now, day: dayKey(now)}, {silent: true}) } catch (e) { console.warn(e) } }
 
 /* ===================== UI asoslari ===================== */
 function toast(msg, type = ''){
@@ -328,9 +365,25 @@ function openModal(html, {live, onMount, cls} = {}){
   wrap.addEventListener('mousedown', e => { if (e.target === wrap) m.down = true });
   wrap.addEventListener('click', e => { if (e.target === wrap && m.down) closeModal(m); m.down = false });
   document.body.classList.add('noscroll');
+  if (matchMedia('(max-width:900px)').matches) swipeClose(m);
   onMount && onMount(m.el, m);
   return m;
 }
+// telefonda oynani tepasidan ushlab pastga tortsa yopiladi
+function swipeClose(m){
+  const el = m.el; let y0 = null, dy = 0, t0 = 0;
+  el.addEventListener('touchstart', e => {
+    const t = e.touches[0], r = el.getBoundingClientRect();
+    if (el.scrollTop > 2 || t.clientY - r.top > 64 || e.target.closest('input,textarea,select,.numpad,.pad,.chips')) { y0 = null; return }
+    y0 = t.clientY; dy = 0; t0 = Date.now(); el.style.transition = 'none';
+  }, {passive: true});
+  el.addEventListener('touchmove', e => { if (y0 == null) return; dy = Math.max(0, e.touches[0].clientY - y0); el.style.transform = dy ? `translateY(${dy}px)` : '' }, {passive: true});
+  el.addEventListener('touchend', () => {
+    if (y0 == null) return; y0 = null; el.style.transition = 'transform .22s cubic-bezier(.2,.8,.2,1)';
+    if (dy > 110 || (dy > 36 && dy / Math.max(1, Date.now() - t0) > .55)) { el.style.transform = 'translateY(110%)'; setTimeout(() => closeModal(m), 140) } else el.style.transform = '';
+  });
+}
+const haptic = (ms = 8) => { try { navigator.vibrate?.(ms) } catch {} };
 function closeModal(m = modals[modals.length - 1]){
   if (!m) return; const i = modals.indexOf(m); if (i >= 0) modals.splice(i, 1);
   m.wrap.classList.add('closing'); setTimeout(() => m.wrap.remove(), 160);
@@ -381,7 +434,7 @@ const state = {
   sf: {q: '', from: '', to: '', acc: '', emp: '', limit: 80},        // sotuvlar filtri
   of: {q: '', cat: '', low: false},                                  // ombor filtri
   cf: {q: '', f: 'all'},                                             // mijozlar filtri
-  nf: 'mijoz',                                                       // nasiya tab
+  nf: 'mijoz', nq: 'all',                                            // nasiya tab va filtr
   rp: 'bugun', rFrom: '', rTo: '',                                   // hisobot davri
   kd: todayKey(),                                                    // kassa kuni
   botTok: '',

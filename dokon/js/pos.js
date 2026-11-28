@@ -123,7 +123,7 @@ function paintCart(root){
     <div class="tl"><span>Chegirma${d.v ? (d.type === 'pct' ? ` (${d.v}%)` : '') : ''}</span>${canDiscount() ? `<button class="btn sm ghost" data-act="cart-disc" ${n ? '' : 'disabled'}>${c.discount ? '−' + money(c.discount) : I.percent + ' Qo\'shish'}</button>` : `<span class="num">${c.discount ? '−' + money(c.discount) : '—'}</span>`}</div>
     <div class="tl big"><span>Jami</span><b data-total>${money(c.total)}</b></div>
     <div class="small muted" style="text-align:right;margin-bottom:10px">≈ ${usd(c.total / (+S().rate || 1))}</div>
-    <button class="btn pri xl block" data-act="pay" ${n ? '' : 'disabled'}>${I.cash} To'lov · F9</button>`;
+    <div class="pay-btns"><button class="btn pri xl" data-act="pay" ${n ? '' : 'disabled'}>${I.cash} To'lov</button><button class="btn xl nas" data-act="pay-nasiya" ${n ? '' : 'disabled'}>${I.book} Nasiyaga</button></div>`;
   if (foot._h !== fh) { const tEl = $('[data-total]', foot), last = tEl?._v; foot.innerHTML = fh; foot._h = fh; const t2 = $('[data-total]', foot); if (last != null) { t2._v = last; tween(t2, c.total) } else t2._v = c.total }
 }
 
@@ -183,7 +183,7 @@ function openClientPicker(cb){
   const listHTML = q => { q = norm(q).trim(); const qd = digits(q); const xs = recent().filter(c => !q || norm(c.name).includes(q) || (qd.length >= 3 && digits(c.phone).includes(qd))).slice(0, 40); return xs.length ? `<div class="list">${xs.map(c => { const b = clientBal(c.id); return `<div class="row" data-x="pick" data-id="${c.id}"><div class="av" style="background:${phColor(c.name)};color:#fff">${esc(initials(c.name))}</div><div class="row-main"><div class="row-t">${esc(c.name)}</div><div class="row-s">${esc(fmtPhone(c.phone))}</div></div><div class="row-end">${pillBal(b)}</div></div>` }).join('')}</div>` : empty('users', 'Topilmadi') };
   openModal(`<div class="mh"><h2>Mijoz tanlash</h2><button class="icon-btn" data-act="close">${I.x}</button></div><div class="mb"><div class="toolbar"><div class="search">${I.search}<input class="inp" id="cp-q" placeholder="Ism yoki telefon" autocomplete="off"></div><button class="btn pri" data-x="new">${I.plus} Yangi</button></div><div id="cp-l">${listHTML('')}</div></div>`, {cls: 'sm', onMount: (el, m) => {
     const q = $('#cp-q', el); q.addEventListener('input', () => { $('#cp-l', el).innerHTML = listHTML(q.value) });
-    el.addEventListener('click', e => { const b = e.target.closest('[data-x]'); if (!b) return; if (b.dataset.x === 'pick') { closeModal(m); cb(b.dataset.id) } if (b.dataset.x === 'new') { const v = q.value.trim(), isPh = digits(v).length >= 7; openClientForm(isPh ? null : null, c => { closeModal(m); cb(c.id) }); setTimeout(() => { const n = $('#cl-name'), ph = $('#cl-phone'); if (isPh && ph) ph.value = v; else if (n) n.value = v }, 30) } });
+    el.addEventListener('click', e => { const b = e.target.closest('[data-x]'); if (!b) return; if (b.dataset.x === 'pick') { closeModal(m); cb(b.dataset.id) } if (b.dataset.x === 'new') { const v = q.value.trim(), isPh = digits(v).length >= 7; openClientForm(isPh ? null : null, c => { closeModal(m); cb(c.id) }); if (v) setTimeout(() => { const n = $('#cl-name'), ph = $('#cl-phone'); if (isPh && ph && digits(ph.value).length <= 3) ph.value = v; else if (n && !n.value) n.value = v }, 30) } });
     setTimeout(() => q.focus(), 60);
   }});
 }
@@ -216,54 +216,86 @@ function openCartSheet(){
 }
 
 /* ===================== TO'LOV ===================== */
-function openPay(){
+function openPay(mode = 'full'){
   while (modals.length) closeModal();
   if (Cart.fit()) { paintPOS(); return }
   const c = Cart.calc(); if (!c.lines.length) return toast("Savat bo'sh", 'bad');
-  const rate = +S().rate, P = Object.fromEntries([...ACC_KEYS, 'avans'].map(k => [k, '']));
-  let due = addDays(todayKey(), 7), note = '';
-  const accs = () => [...ACC_KEYS, ...(Cart.c.clientId && clientAvans(Cart.c.clientId) > 0 ? ['avans'] : [])];
-  const accLbl = a => a === 'avans' ? 'Avansdan' : a === 'naqd' ? "Naqd so'm" : a === 'usd' ? 'Naqd $' : ACC[a].short, accIc = a => a === 'avans' ? I.wallet : I[ACC[a].icon];
-  const pays = () => accs().map(a => ({acc: a, amount: num(P[a])}));
-  const m = openModal(`<div class="mh"><h2>To'lov</h2><button class="icon-btn" data-act="close">${I.x}</button></div><div class="mb" id="py-b"></div><div class="mf"><button class="btn" data-act="close">Bekor · Esc</button><button class="btn pri xl" data-x="sell" id="py-ok">${I.check} Sotish · Enter</button></div>`, {onMount: (el, mm) => {
+  const rate = +S().rate;
+  const F = {mode, method: 'naqd', given: '', usd: '', P: Object.fromEntries([...ACC_KEYS, 'avans'].map(k => [k, ''])), down: '', downAcc: 'naqd', due: addDays(todayKey(), 7), note: ''};
+  const client = () => Cart.c.clientId && Store.get('dk_clients', Cart.c.clientId);
+  const usdFull = () => r2(Math.ceil(c.total / rate * 100) / 100);
+  const pays = () => {
+    if (F.mode === 'nasiya') return num(F.down) > 0 ? [{acc: F.downAcc, amount: num(F.down)}] : [];
+    if (F.method === 'mix') return [...ACC_KEYS, 'avans'].map(a => ({acc: a, amount: num(F.P[a])}));
+    if (F.method === 'naqd') return [{acc: 'naqd', amount: F.given === '' ? c.total : num(F.given)}];
+    if (F.method === 'usd') return [{acc: 'usd', amount: F.usd === '' ? usdFull() : num(F.usd)}];
+    return [{acc: F.method, amount: c.total}];
+  };
+  const bills = () => [...new Set([1000, 5000, 10000, 50000, 100000, 200000].map(s => Math.ceil(c.total / s) * s).filter(v => v > c.total))].slice(0, 4);
+  const METHODS = [['naqd', "Naqd so'm", 'cash'], ['karta', 'Karta', 'wallet'], ['click', 'Click', 'zap'], ['payme', 'Payme', 'phone2'], ['usd', 'Dollar', 'dollar'], ['mix', 'Aralash', 'layers']];
+  const m = openModal(`<div class="mh"><h2>To'lov</h2><button class="icon-btn" data-act="close" aria-label="Yopish">${I.x}</button></div><div class="mb" id="py-b"></div><div class="mf"><button class="btn" data-act="close">Bekor</button><button class="btn pri xl" data-x="sell" id="py-ok">${I.check} Sotish</button></div>`, {onMount: (el, mm) => {
     const body = $('#py-b', el);
     const build = () => {
-      const cl = Cart.c.clientId && Store.get('dk_clients', Cart.c.clientId);
-      body.innerHTML = `<div class="pay-total"><div class="k">To'lanadigan summa</div><div class="v num">${money(c.total)}</div><div class="s">so'm · ≈ ${usd(c.total / rate)} (1$ = ${money(rate)})${c.discount ? ' · chegirma ' + money(c.discount) : ''}</div></div>
-      <div class="pay-quick">${ACC_KEYS.map(a => `<button type="button" class="pq" data-x="full" data-a="${a}">${I[ACC[a].icon]}${ACC[a].short}<span class="muted small" style="font-weight:600">to'liq</span></button>`).join('')}</div>
-      <div class="pay-rows">${accs().map(a => `<div class="pr-row"><span class="l">${accIc(a)}${accLbl(a)}</span><input class="inp num" data-pa="${a}" inputmode="decimal" value="${esc(P[a])}" placeholder="0"><span class="x" data-px="${a}"></span></div>`).join('')}</div>
-      <div class="pay-sum" id="py-sum"></div>
-      <div class="sec" id="py-cl">${cl ? `<div class="row-gap"><span>${I.user} <b>${esc(cl.name)}</b></span>${pillBal(clientBal(cl.id))}<span class="spacer"></span><button type="button" class="btn sm ghost" data-x="client">O'zgartirish</button></div>` : `<button type="button" class="btn block ghost" data-x="client" style="border:1px dashed var(--line2)">${I.user} Mijoz tanlash (nasiya uchun shart)</button>`}</div>
-      <div class="grid2" id="py-due" style="margin-top:10px"><label class="fld"><span>Nasiya qaytarish muddati</span><input class="inp" type="date" id="py-dd" value="${due}" min="${todayKey()}"></label><label class="fld"><span>Izoh</span><input class="inp" id="py-note" value="${esc(note)}" placeholder="ixtiyoriy"></label></div>`;
+      const cl = client(), bal = cl ? clientBal(cl.id) : 0, avans = cl ? clientAvans(cl.id) : 0;
+      const head = `<div class="pay-total"><div class="k">To'lanadigan summa</div><div class="v num">${money(c.total)} <small>so'm</small></div><div class="s">≈ ${usd(c.total / rate)} · ${c.lines.length} xil mahsulot${c.discount ? ' · chegirma ' + money(c.discount) : ''}</div></div>
+        <div class="pay-mode"><button type="button" class="pm ${F.mode === 'full' ? 'on' : ''}" data-x="mode" data-v="full"><span class="pm-ic">${I.cash}</span><b>To'liq to'lov</b><small>hozir hammasini to'laydi</small></button><button type="button" class="pm nas ${F.mode === 'nasiya' ? 'on' : ''}" data-x="mode" data-v="nasiya"><span class="pm-ic">${I.book}</span><b>Nasiyaga</b><small>pulini keyin beradi</small></button></div>`;
+      let main = '';
+      if (F.mode === 'full') {
+        main = `<div class="sec-l">Qanday to'laydi?</div><div class="pay-quick">${METHODS.map(([k, l, ic]) => `<button type="button" class="pq ${F.method === k ? 'on' : ''}" data-x="method" data-v="${k}">${I[ic]}${l}</button>`).join('')}</div>`;
+        if (F.method === 'naqd') main += `<label class="fld"><span>Mijoz bergan pul (so'm)</span><input class="inp big num" data-f="given" inputmode="numeric" value="${esc(F.given)}" placeholder="${money(c.total)}"></label><div class="chips" style="margin-top:8px"><button type="button" class="chip" data-x="bill" data-v="">Aniq ${money(c.total)}</button>${bills().map(v => `<button type="button" class="chip" data-x="bill" data-v="${v}">${money(v)}</button>`).join('')}</div>`;
+        else if (F.method === 'usd') main += `<label class="fld"><span>Mijoz bergan dollar ($)</span><input class="inp big num" data-f="usd" inputmode="decimal" value="${esc(F.usd)}" placeholder="${usdFull()}"></label><p class="help">Kurs: 1$ = ${money(rate)} so'm. Qaytim so'mda beriladi.</p>`;
+        else if (F.method === 'mix') main += `<p class="help" style="margin-top:0">Bir nechta usulda to'lasa — har biriga summani yozing.</p><div class="pay-rows">${[...ACC_KEYS, ...(avans > 0 ? ['avans'] : [])].map(a => `<div class="pr-row"><span class="l">${a === 'avans' ? I.wallet : I[ACC[a].icon]}${a === 'avans' ? 'Avansdan' : a === 'naqd' ? "Naqd so'm" : a === 'usd' ? 'Naqd $' : ACC[a].short}</span><input class="inp num" data-pa="${a}" inputmode="decimal" value="${esc(F.P[a])}" placeholder="0"><span class="x" data-px="${a}">${a === 'avans' ? 'bor: ' + money(avans) : ''}</span></div>`).join('')}</div>`;
+        else main += `<div class="pay-note">${I[METHODS.find(x => x[0] === F.method)[2]]}<span><b>${ACC[F.method].label}</b> orqali ${money(c.total)} so'm qabul qilinadi</span></div>`;
+        main += `<div class="sec">${cl ? `<div class="row-gap"><span class="small muted">Mijoz:</span><b>${esc(cl.name)}</b>${pillBal(bal)}<span class="spacer"></span><button type="button" class="btn sm ghost" data-x="client">O'zgartirish</button></div>` : `<button type="button" class="btn sm ghost" data-x="client">${I.user} Mijozni belgilash (ixtiyoriy — chek va SMS uchun)</button>`}</div>`;
+      } else {
+        main = `<div class="nas-step ${cl ? 'ok' : 'need'}"><div class="step-h"><span class="n">1</span>Kim oladi?</div>${cl ? `<div class="emp-btn" style="padding:10px 12px"><div class="av" style="background:${phColor(cl.name)};color:#fff">${esc(initials(cl.name))}</div><div style="flex:1;min-width:0"><div class="row-t">${esc(cl.name)}</div><div class="small muted">${esc(fmtPhone(cl.phone) || "telefon yo'q")}${bal > 0 ? ` · hozirgi qarzi ${money(bal)}` : ''}</div></div><button type="button" class="btn sm" data-x="client">O'zgartirish</button></div>` : `<button type="button" class="btn lg block pick-client" data-x="client">${I.user} Mijozni tanlang</button><p class="help" style="margin:6px 0 0">Nasiya faqat mijoz nomiga yoziladi — keyin kim qancha qarzligi ko'rinib turadi.</p>`}</div>
+          <div class="nas-step"><div class="step-h"><span class="n">2</span>Hozir qancha to'laydi? <span class="muted small">(ixtiyoriy)</span></div><input class="inp big num" data-f="down" inputmode="numeric" value="${esc(F.down)}" placeholder="0"><div class="chips" style="margin-top:8px"><button type="button" class="chip" data-x="down" data-v="0">Hech narsa</button><button type="button" class="chip" data-x="down" data-v="${roundTo(c.total / 2, 1000)}">Yarmi · ${money(roundTo(c.total / 2, 1000))}</button></div>
+            <div class="down-acc ${num(F.down) > 0 ? '' : 'hide'}" style="margin-top:8px">${accChips('down-acc', F.downAcc, ['naqd', 'karta', 'click', 'payme', 'usd'])}</div></div>
+          <div class="nas-step"><div class="step-h"><span class="n">3</span>Qachongacha to'laydi?</div>${dueChips(F.due)}</div>`;
+      }
+      body.innerHTML = head + main + `<div class="pay-sum" id="py-sum"></div><div class="small bad" id="py-err" style="margin-top:8px"></div><label class="fld" style="margin-top:10px"><span>Izoh (ixtiyoriy)</span><input class="inp" data-f="note" value="${esc(F.note)}"></label>`;
+      if (F.mode === 'nasiya') bindDue(body, k => { F.due = k; upd() });
       upd();
-      const first = $('[data-pa="naqd"]', body); if (matchMedia('(pointer:fine)').matches) setTimeout(() => first?.focus(), 50);
+      if (matchMedia('(pointer:fine)').matches) setTimeout(() => { const f = $(F.mode === 'full' ? (F.method === 'naqd' ? '[data-f="given"]' : F.method === 'usd' ? '[data-f="usd"]' : '[data-pa="naqd"]') : (client() ? '[data-f="down"]' : '[data-x="client"]'), body); f?.focus() }, 60);
+    };
+    const check = () => {
+      const x = settle(c.total, pays(), rate, Cart.c.clientId); let err = x.error;
+      if (F.mode === 'full' && x.debt > 0) err = `To'lov yetmaydi: yana ${money(x.debt)} so'm kerak. Qolganini qarzga yozish uchun «Nasiyaga»ni tanlang.`;
+      if (F.mode === 'nasiya') { if (!client()) err = 'Nasiya uchun mijozni tanlang (1-qadam)'; else if (x.debt <= 0) err = "Hammasi hozir to'lanyapti — bu nasiya emas. «To'liq to'lov»ni tanlang."; else if (!F.due) err = "To'lash muddatini tanlang (3-qadam)"; else if (x.error) err = x.error }
+      return {x, err};
     };
     const upd = () => {
-      const x = settle(c.total, pays(), rate, Cart.c.clientId);
-      for (const a of accs()) { const e = $(`[data-px="${a}"]`, body); if (!e) continue; const v = num(P[a]); e.textContent = a === 'usd' ? (v ? '≈ ' + money(Math.round(r2(v) * rate)) : '') : a === 'avans' ? 'mavjud ' + money(clientAvans(Cart.c.clientId)) : '' }
-      $('#py-sum', body).innerHTML = `<div class="tl"><span>To'landi</span><b>${money(x.paidUzs)}</b></div>${x.change ? `<div class="tl big"><span>Qaytim (naqd)</span><b class="good">${money(x.change)}</b></div>` : x.debt ? `<div class="tl big"><span>Nasiyaga</span><b class="warnc">${money(x.debt)}</b></div>` : `<div class="tl"><span>Qoldiq</span><b class="good">0 ✓</b></div>`}${x.error ? `<div class="bad small" style="margin-top:6px">${esc(x.error)}</div>` : ''}`;
-      $('#py-due', body).style.display = x.debt > 0 ? '' : 'none';
-      const ok = $('#py-ok', el); ok.disabled = !!x.error; ok.innerHTML = `${I.check} ${x.debt > 0 && !x.error ? 'Nasiyaga sotish' : 'Sotish'} · Enter`;
-      return x;
+      const {x, err} = check(), cl = client(), bal = cl ? clientBal(cl.id) : 0;
+      for (const a of [...ACC_KEYS, 'avans']) { const e = $(`[data-px="${a}"]`, body); if (e && a === 'usd') { const v = num(F.P.usd); e.textContent = v ? '≈ ' + money(Math.round(r2(v) * rate)) : '' } }
+      let h;
+      if (F.mode === 'full') h = `<div class="eqn"><div class="eq-row"><span>Jami</span><b>${money(c.total)}</b></div><div class="eq-row"><span>To'landi${F.method === 'usd' ? ` ($${r2(num(F.usd === '' ? usdFull() : F.usd))})` : ''}</span><b>${money(x.paidUzs)}</b></div>${x.change ? `<div class="eq-row total good"><span>= Qaytim (naqd)</span><b>${money(x.change)} so'm</b></div>` : x.debt ? `<div class="eq-row total bad"><span>= Yetmaydi</span><b>${money(x.debt)} so'm</b></div>` : `<div class="eq-row total good"><span>= Qaytim</span><b>0 ✓</b></div>`}</div>`;
+      else h = `<div class="eqn"><div class="eq-row"><span>Jami</span><b>${money(c.total)}</b></div><div class="eq-row minus"><span>− Hozir to'ladi</span><b>${money(x.paidUzs - x.change)}</b></div><div class="eq-row total warn"><span>= Qarzga yoziladi</span><b>${money(Math.max(0, x.debt))} so'm</b></div>
+        <div class="eq-sub">${F.due ? `${I.cal} <b>${esc(longDay(F.due))}</b> gacha to'laydi` : ''}${cl && x.debt > 0 ? `<br>${I.user} ${esc(cl.name)}ning umumiy qarzi: ${money(Math.max(0, bal))} → <b>${money(Math.max(0, bal) + x.debt)} so'm</b>` : ''}</div></div>`;
+      $('#py-sum', body).innerHTML = h; $('#py-err', body).textContent = err || '';
+      const ok = $('#py-ok', el); ok.disabled = !!err; ok.classList.toggle('nas', F.mode === 'nasiya');
+      ok.innerHTML = F.mode === 'nasiya' ? `${I.book} Nasiyaga yozish` : `${I.check} Sotish`;
+      const da = $('.down-acc', body); if (da) da.classList.toggle('hide', !(num(F.down) > 0));
     };
     const sell = () => {
-      const x = upd(); if (x.error) return toast(x.error, 'bad');
+      const {x, err} = check(); if (err) { toast(err, 'bad'); haptic(40); return }
       try {
-        const s = createSale({lines: Cart.lines(), discount: Cart.c.discount, clientId: Cart.c.clientId, pays: pays(), due: x.debt > 0 ? due : '', note});
-        closeModal(mm); Cart.clear(); beep(1318, 90); setTimeout(() => beep(1760, 110), 110);
+        const s = createSale({lines: Cart.lines(), discount: Cart.c.discount, clientId: Cart.c.clientId, pays: pays(), due: F.mode === 'nasiya' ? F.due : '', note: F.note.trim()});
+        closeModal(mm); Cart.clear(); beep(1318, 90); setTimeout(() => beep(1760, 110), 110); haptic(20);
         openSuccess(s); if (S().autoPrint) setTimeout(() => printSale(s), 400);
-        // SMS: avtomatik rejimda telefon o'zi yuboradi; qo'lda rejimda telefonning SMS ilovasi tayyor matn bilan ochiladi
         const cl = s.clientId && Store.get('dk_clients', s.clientId), st = S();
         if (cl?.phone && st.smsReceipt && !Sms.auto() && st.smsMode === 'manual' && st.smsAutoOpen && matchMedia('(pointer:coarse)').matches) location.href = smsHref(cl.phone, smsSaleText(s));
       } catch (e) { toast(e.message, 'bad') }
     };
-    body.addEventListener('input', e => { const t = e.target; if (t.dataset.pa) { P[t.dataset.pa] = t.value; upd() } if (t.id === 'py-note') note = t.value });
-    body.addEventListener('change', e => { if (e.target.id === 'py-dd') due = e.target.value || due });
+    body.addEventListener('input', e => { const t = e.target; if (t.dataset.f) { F[t.dataset.f] = t.value; upd() } if (t.dataset.pa) { F.P[t.dataset.pa] = t.value; upd() } });
+    body.addEventListener('radio', e => { if (e.detail.name === 'down-acc') { F.downAcc = e.detail.v; upd() } });
     el.addEventListener('click', e => {
-      const b = e.target.closest('[data-x]'); if (!b) return;
-      if (b.dataset.x === 'full') { for (const k in P) P[k] = ''; const a = b.dataset.a; P[a] = String(accCur(a) === 'USD' ? r2(Math.ceil(c.total / rate * 100) / 100) : c.total); build(); if (a !== 'naqd' && a !== 'usd') setTimeout(() => $('#py-ok', el).focus(), 60) }
-      if (b.dataset.x === 'client') openClientPicker(id => { Cart.c.clientId = id; Cart.changed(); build() });
-      if (b.dataset.x === 'sell') sell();
+      const b = e.target.closest('[data-x]'); if (!b) return; const x = b.dataset.x;
+      if (x === 'mode') { F.mode = b.dataset.v; haptic(6); build() }
+      if (x === 'method') { F.method = b.dataset.v; haptic(6); build() }
+      if (x === 'bill') { F.given = b.dataset.v; const i = $('[data-f="given"]', body); if (i) i.value = b.dataset.v ? money(b.dataset.v).replace(/\s/g, '') : ''; upd() }
+      if (x === 'down') { F.down = b.dataset.v === '0' ? '' : b.dataset.v; const i = $('[data-f="down"]', body); if (i) i.value = F.down; upd() }
+      if (x === 'client') openClientPicker(id => { Cart.c.clientId = id; Cart.changed(); build() });
+      if (x === 'sell') sell();
     });
     mm.onKey = e => { if (e.key === 'Enter' && !e.target.matches('textarea')) { e.preventDefault(); sell() } };
     build();
@@ -278,10 +310,12 @@ function openSuccess(s){
     if (n && c.tgChatId) out.push(n.status === 'sent' ? `<span class="pill good">${I.send} Telegram</span>` : n.status === 'failed' ? `<span class="pill bad">Telegram: ${esc(n.error || '')}</span>` : `<span class="pill info">${I.clock} Telegram…</span>`);
     return out.join(' ');
   };
-  const m = openModal(`<div class="mb"><div class="success"><svg viewBox="0 0 84 84" aria-hidden="true"><circle class="ring" cx="42" cy="42" r="38"/><path class="ck" d="M25 43l11 11 23-24"/></svg><h2>Sotildi!</h2><div class="muted">Chek №${s.no} · ${som(s.total)}</div>
-    ${s.change ? `<div class="pay-total" style="padding:8px 0 0"><div class="k">Qaytim</div><div class="v good">${money(s.change)}</div></div>` : ''}${s.debt ? `<div class="pill warn" style="margin-top:6px">Nasiya: ${som(s.debt)}${s.due ? ' · ' + fmtDate(keyToDate(s.due).getTime()) + ' gacha' : ''}</div>` : ''}
-    <div id="sc-tg" style="margin-top:8px">${tgLine()}</div></div><div class="receipt-wrap">${receiptHTML(s, true)}</div></div>
-    <div class="mf"><button class="btn" data-act="sale-print" data-id="${s.id}">${I.printer} Chek</button>${c?.phone && !Sms.auto() ? `<a class="btn ${S().smsMode === 'manual' ? 'good' : ''}" href="${smsHref(c.phone, smsSaleText(s))}">${I.msg} SMS</a>` : ''}<button class="btn pri lg" data-act="close" id="sc-new">${I.cart} Yangi sotuv</button></div>`, {cls: 'sm', onMount: el => setTimeout(() => $('#sc-new', el)?.focus(), 80)});
+  const m = openModal(`<div class="mb"><div class="success"><svg viewBox="0 0 84 84" aria-hidden="true"><circle class="ring" cx="42" cy="42" r="38"/><path class="ck" d="M25 43l11 11 23-24"/></svg><h2>${s.debt ? 'Nasiyaga sotildi' : 'Sotildi!'}</h2><div class="muted">Chek №${s.no} · ${som(s.total)}</div>
+    ${s.change ? `<div class="pay-total" style="padding:8px 0 0"><div class="k">Qaytim</div><div class="v good">${money(s.change)}</div></div>` : ''}${s.debt ? `<div class="nas-done">${I.book}<div><b>Qarzga yozildi: ${som(s.debt)}</b><span>${esc(c?.name || '')}${s.due ? ' · ' + esc(longDay(s.due)) + ' gacha to\'laydi' : ''}</span></div></div>` : ''}
+    <div id="sc-tg" style="margin-top:8px">${tgLine()}</div></div>
+    ${c?.phone && !Sms.auto() && S().smsMode === 'manual' && S().smsReceipt ? `<a class="btn good lg block sms-big" href="${smsHref(c.phone, smsSaleText(s))}">${I.msg} Mijozga SMS yuborish <small>${esc(fmtPhone(c.phone))}</small></a>` : ''}
+    <div class="receipt-wrap">${receiptHTML(s, true)}</div></div>
+    <div class="mf"><button class="btn" data-act="sale-print" data-id="${s.id}">${I.printer} Chek</button><button class="btn pri lg" data-act="close" id="sc-new">${I.cart} Yangi sotuv</button></div>`, {cls: 'sm', onMount: el => setTimeout(() => $('#sc-new', el)?.focus(), 80)});
   const t = setInterval(() => { const e = $('#sc-tg', m.el); if (!e) return clearInterval(t); const h = tgLine(); if (e._h !== h) { e.innerHTML = h; e._h = h } }, 700);
   m.onClose = () => { clearInterval(t); setTimeout(() => { if (state.view === 'kassa' && matchMedia('(pointer:fine)').matches) $('#pos-q')?.focus() }, 200) };
 }
@@ -315,5 +349,6 @@ Object.assign(ACT, {
   'cart-client-x': () => { Cart.c.clientId = ''; Cart.changed() },
   'cart-disc': openDiscount,
   'cart-sheet': openCartSheet,
-  pay: openPay,
+  pay: () => openPay('full'),
+  'pay-nasiya': () => openPay('nasiya'),
 });

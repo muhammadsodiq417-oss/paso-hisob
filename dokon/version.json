@@ -1,12 +1,24 @@
 {
-  "version": "1.1.1",
+  "version": "1.2.0",
   "date": "2026-11-28",
   "notes": [
-    "Summalar endi yaxlitlanmasdan aniq ko'rsatiladi (1,1 mln emas, 1 080 000)",
-    "Ustama foizi tannarxga nisbatan to'g'ri hisoblanadi",
-    "Omborda yo'q mahsulot sotilmaydi, qoldiqdan ortiq tanlab bo'lmaydi"
+    "Nasiyaga sotish 3 qadamda: mijoz → hozir qancha to'laydi → qachongacha",
+    "Yangi dizayn, «Sotuv» va «Kassa» alohida, PIN shifrlangan"
   ],
   "log": [
+    {
+      "v": "1.2.0",
+      "date": "2026-11-28",
+      "notes": [
+        "To'lov oynasi: «To'liq to'lov» yoki «Nasiyaga» tanlovi; nasiya 3 qadamda — mijoz, hozirgi to'lov, muddat (3 kun, 1 hafta, 2 hafta, 1 oy…)",
+        "Nasiya bo'limi: «14 kun qoldi», «bugun», «2 kun o'tdi» belgilari, filtrlar, muddatni uzaytirish",
+        "Hisob-kitob ochiq ko'rinadi: mijoz qarzi (olgan − to'lagan − qaytargan), kassa (boshida + kirdi − chiqdi), foyda (sotuv − tannarx − xarajat)",
+        "«Sotuv» — sotish, «Kassa» — pul; telefonda o'rtada katta «Sotuv» tugmasi; yangi bosh sahifa va tezkor amallar",
+        "Xavfsizlik: PIN shifrlangan, 5 xato — blok, avtomatik qulf, xavfli amallar PIN bilan, faoliyat jurnali, kassir qaytarishi admin ruxsati bilan",
+        "Telefonda silliqroq: oynani pastga tortib yopish, iPhone'da maydon bosilganda kattalashmaydi, og'ir effektlar o'chirildi",
+        "«Yetkazib beruvchi» endi «Ta'minotchi» deb ataladi"
+      ]
+    },
     {
       "v": "1.1.1",
       "date": "2026-11-28",
@@ -36,7 +48,7 @@
         "To'lov: naqd so'm, naqd dollar, karta, Click, Payme, avans va nasiya; qaytim avtomatik",
         "Chek: 58/80 mm printer, Telegram orqali mijozga avtomatik chek",
         "Ombor: o'rtacha tannarx, kam qoldiq ogohlantirishi, hisobdan chiqarish, inventarizatsiya",
-        "Kirim va yetkazib beruvchilar: so'm va dollardagi qarzlar, to'lovlar",
+        "Kirim va ta'minotchilar: so'm va dollardagi qarzlar, to'lovlar",
         "Pul va kassa: hisoblar qoldig'i, kirim, xarajat, valyuta almashtirish, kunlik Z-hisobot",
         "Hisobot: savdo, foyda, xarajat, mahsulot/hodim/to'lov turi bo'yicha; CSV"
       ]

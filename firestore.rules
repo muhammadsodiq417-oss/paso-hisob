@@ -1,12 +1,16 @@
 rules_version = '2';
 service cloud.firestore {
   match /databases/{database}/documents {
-    // Faqat ilova ichidan (anonim kirgan qurilmalar) PASO kolleksiyalariga ruxsat
+    // PASO hisob (usluga) — faqat ilova ichidan (anonim kirgan qurilmalar)
     match /{col}/{id} {
       allow read, write: if request.auth != null
-        && (col in ['services', 'clients', 'employees', 'orders', 'payments', 'settings']
-            // PASO Do'kon (savdo va kassa) kolleksiyalari
-            || col in ['dk_products', 'dk_clients', 'dk_suppliers', 'dk_sales', 'dk_returns', 'dk_purchases', 'dk_moves', 'dk_cash', 'dk_debtpay', 'dk_employees', 'dk_settings']);
+        && col in ['services', 'clients', 'employees', 'orders', 'payments', 'settings'];
+    }
+    // PASO Do'kon — ma'lumotlar maxfiy do'kon kaliti ichida: dokon/<kalit>/<kolleksiya>/<hujjat>.
+    // /dokon ro'yxatini o'qish taqiqlangan, shuning uchun kalitni bilmagan odam hech narsa ko'ra olmaydi.
+    match /dokon/{shop}/{col}/{id} {
+      allow read, write: if request.auth != null && shop.size() >= 12
+        && col in ['dk_products', 'dk_clients', 'dk_suppliers', 'dk_sales', 'dk_returns', 'dk_purchases', 'dk_moves', 'dk_cash', 'dk_debtpay', 'dk_employees', 'dk_settings', 'dk_log'];
     }
   }
 }
