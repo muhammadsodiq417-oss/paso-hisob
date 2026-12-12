@@ -281,6 +281,14 @@ button.stat{text-align:left;cursor:pointer}
 .qty button{width:32px;height:100%;border:0;background:var(--surface2);font-size:18px;font-weight:600;flex:none}
 .qty input{width:100%;min-width:0;border:0;text-align:center;height:100%;background:transparent;outline:none;font-weight:700}
 .ilbl{display:none}
+.lz-sub{grid-column:1/-1;display:flex;flex-wrap:wrap;gap:8px 12px;align-items:center;padding:6px 10px;border-radius:10px;background:var(--surface2)}
+.lz-lay{display:grid;grid-template-columns:18px minmax(0,1fr) auto 130px;gap:8px;align-items:center;padding:7px 0;border-top:1px solid var(--line)}
+.lz-lay:first-child{border-top:0}
+.lz-sw{width:16px;height:16px;border-radius:4px;border:1px solid var(--line)}
+.lz-prev{width:100%;max-height:220px;border-radius:12px;background:#fff;border:1px solid var(--line);display:block}
+.lz-mat{display:grid;grid-template-columns:minmax(0,1.6fr) 1fr 1fr 70px 32px;gap:8px;align-items:center;padding:6px 0;border-top:1px solid var(--line)}
+.lz-res{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}
+@media(max-width:620px){.lz-mat{grid-template-columns:1fr 1fr}.lz-mat .lm-n{grid-column:1/-1}.lz-lay{grid-template-columns:18px minmax(0,1fr) 120px}.lz-lay .ll-v{grid-column:2/-1;order:3}.lz-res{grid-template-columns:1fr 1fr}}
 @media(max-width:700px){
   .item{grid-template-columns:1fr 1fr;gap:6px 8px;padding:12px 0}
   .item .i-svc{grid-column:1/-1}
@@ -405,6 +413,7 @@ details summary{cursor:pointer;font-size:13px;font-weight:650;color:var(--ink2)}
 <div id="toast" aria-live="polite"></div>
 <div id="tip"></div>
 <script type="module">
+import * as LZG from './lazer.js';
 /* =====================================================================
    PASO — usluga xizmatlari hisob-kitobi  ·  v1.1
    Ma'lumotlar: Firebase Firestore (server) + qurilmadagi offline kesh.
@@ -421,7 +430,7 @@ const EMBEDDED_FIREBASE_CONFIG = {
   appId: "1:237200097547:web:18db862e888ddb0b2a620e"
 };
 
-const APP_VERSION = '1.3';
+const APP_VERSION = '1.4';
 const FB_VERSION = '10.12.2';
 const FB_BASE = `https://www.gstatic.com/firebasejs/${FB_VERSION}`;
 const COLS = ['services','clients','employees','orders','payments','settings'];
@@ -518,6 +527,8 @@ const P = {
   phone:'<path d="M22 16.92v3a2 2 0 0 1-2.18 2 19.79 19.79 0 0 1-8.63-3.07 19.5 19.5 0 0 1-6-6 19.79 19.79 0 0 1-3.07-8.67A2 2 0 0 1 4.11 2h3a2 2 0 0 1 2 1.72 12.84 12.84 0 0 0 .7 2.81 2 2 0 0 1-.45 2.11L8.09 9.91a16 16 0 0 0 6 6l1.27-1.27a2 2 0 0 1 2.11-.45 12.84 12.84 0 0 0 2.81.7A2 2 0 0 1 22 16.92z"/>',
   send:'<line x1="22" y1="2" x2="11" y2="13"/><polygon points="22 2 15 22 11 13 2 9 22 2"/>',
   check:'<polyline points="20 6 9 17 4 12"/>',
+  zap:'<polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/>',
+  file:'<path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/>',
   x:'<line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/>',
   search:'<circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/>',
   menu:'<line x1="3" y1="12" x2="21" y2="12"/><line x1="3" y1="6" x2="21" y2="6"/><line x1="3" y1="18" x2="21" y2="18"/>',
@@ -829,7 +840,26 @@ const clientOrders = id => derive().ordersByClient.get(id) || [];
 const clientOrderCount = id => clientOrders(id).filter(o => o.status !== 'bekor').length;
 function isRegular(c){ if (!c) return false; if (c.typeMode === 'doimiy') return true; if (c.typeMode === 'yangi') return false; return clientOrderCount(c.id) >= (+S().regularThreshold || 3) }
 const findClientByPhone = ph => { const d = digits(ph); if (d.length < 9) return null; return Store.all('clients').find(c => digits(c.phone).endsWith(d.slice(-9))) || null };
-function svcPrice(svc, clientId){ if (!svc) return 0; const c = Store.get('clients', clientId); return (isRegular(c) && +svc.priceRegular > 0) ? +svc.priceRegular : (+svc.price || 0) }
+function svcPrice(svc, clientId){
+  if (!svc) return 0; const c = Store.get('clients', clientId);
+  if (isLaserSvc(svc.id)) { const L = LZ(); return (isRegular(c) && +L.rateRegular > 0) ? +L.rateRegular : (+L.rate || 0) }   // lazer: 1 daqiqa narxi
+  return (isRegular(c) && +svc.priceRegular > 0) ? +svc.priceRegular : (+svc.price || 0);
+}
+/* ---------- lazer: daqiqaga narx ---------- */
+// Sozlamalar 'laser' hujjatida: daqiqa narxi, materiallar tezligi va hisob parametrlari (admin o'zgartiradi).
+const LZ_MATS = [
+  {id: 'm1', name: 'Tabiiy charm 1–1.5 mm', cut: 15, eng: 250, passes: 1},
+  {id: 'm2', name: "Sun'iy charm (kojzam)", cut: 25, eng: 300, passes: 1},
+  {id: 'm3', name: 'EVA / porolon 3–5 mm', cut: 12, eng: 250, passes: 1},
+];
+function LZ(){ const s = Store.get('settings', 'laser') || {}; return {rate: 0, rateRegular: 0, svcId: '', pierce: 0.3, interval: 0.1, extra: 10, ...s, mats: Array.isArray(s.mats) && s.mats.length ? s.mats : LZ_MATS} }
+function saveLZ(p){ const {id, updatedAt, createdAt, ...cur} = LZ(); Store.save('settings', {...cur, ...p, id: 'laser'}) }
+function isLaserSvc(sid){ if (!sid) return false; const L = LZ(); if (L.svcId) return sid === L.svcId; const s = Store.get('services', sid); return !!s && /lazer|laser/i.test(s.name || '') }
+const itemSum = i => i.pm ? Math.round((+i.min || 0) * (+i.price || 0)) : Math.round((+i.qty || 0) * (+i.price || 0));
+const ceil1 = m => Math.ceil((+m || 0) * 10 - 1e-9) / 10;
+const fmtMin = m => String(Math.round((+m || 0) * 10) / 10).replace('.', ',');
+// Buyurtma qatori matni: lazer daqiqaga, qolganlari juftga
+const itemCalcText = i => i.pm ? `${money(i.qty)} juft · ${fmtMin(i.min)} daqiqa × ${money(i.price)} = ${money(i.sum)}` : `${money(i.qty)} juft × ${money(i.price)} = ${money(i.sum)}`;
 function nextNo(){ const tk = todayKey(); let mx = 0; for (const o of Store.data.orders.values()) if ((o.day || dayKey(o.createdAt)) === tk) mx = Math.max(mx, +o.no || 0); return mx + 1 }
 const orderLabel = o => `№${o.no}` + ((o.day || dayKey(o.createdAt)) !== todayKey() ? ` · ${shortDay(o.day || dayKey(o.createdAt))}` : '');
 const isOverdue = o => o.due && ['qabul','jarayon'].includes(o.status) && new Date(o.due).getTime() < Date.now();
@@ -945,7 +975,7 @@ function addPayment({clientId, orderId, amount, method, note}){
 /* ===================== Telegram bot ===================== */
 function fillTpl(tpl, o, c){
   const st = S(); c = c || Store.get('clients', o?.clientId) || {};
-  const items = o ? (o.items || []).map(i => `• ${svcShort(i.name)}: ${i.qty} juft × ${money(i.price)} = ${money(i.sum)}`).join('\n') : '';
+  const items = o ? (o.items || []).map(i => `• ${svcShort(i.name)}: ${itemCalcText(i)}`).join('\n') : '';
   const map = {
     mijoz: c.name || o?.clientName || '', raqam: o?.no ?? '', sana: o ? fmtDate(o.createdAt) : '', xizmatlar: items, juft: o?.qty ?? '',
     jami: o ? money(o.total) : '', tolangan: o ? money(paidOf(o)) : '', qoldiq: o ? money(remaining(o)) : '',
@@ -1473,11 +1503,25 @@ VIEWS.statistika = () => {
 
 /* ---------- sozlamalar ---------- */
 VIEWS.sozlamalar = () => {
-  const st = S(), cfg = getFbConfig(), lastB = +LS.get('paso_last_backup') || 0;
+  const st = S(), cfg = getFbConfig(), lastB = +LS.get('paso_last_backup') || 0, lz = LZ();
   return `<div class="card"><div class="card-h"><h3>Xizmatlar va narxlar</h3><button class="btn sm" data-act="svc-add">${I.plus} Xizmat</button></div>
     <p class="help" style="margin-top:0">Narx — 1 juft uchun. "Doimiy mijoz narxi" kiritilsa, doimiy mijozlarga avtomatik shu narx qo'yiladi.</p>
     <div class="svc-row small muted" style="font-weight:700"><span class="sv-n">Xizmat</span><span>Narx</span><span>Doimiy narx</span><span>Faol</span></div>
-    ${services(true).map(s => `<div class="svc-row"><input class="inp sm sv-n" data-svc="${s.id}" data-k="name" value="${esc(s.name)}"><input class="inp sm num" type="number" inputmode="numeric" min="0" data-svc="${s.id}" data-k="price" value="${+s.price || 0}"><input class="inp sm num" type="number" inputmode="numeric" min="0" data-svc="${s.id}" data-k="priceRegular" value="${+s.priceRegular || ''}" placeholder="—"><label class="switch"><input type="checkbox" data-svc="${s.id}" data-k="active" ${s.active !== false ? 'checked' : ''}></label></div>`).join('')}
+    ${services(true).map(s => `<div class="svc-row"><input class="inp sm sv-n" data-svc="${s.id}" data-k="name" value="${esc(s.name)}">${isLaserSvc(s.id) ? `<span class="small muted" style="grid-column:span 2">${I.zap} Daqiqaga: ${money(lz.rate)} so'm (pastda)</span>` : `<input class="inp sm num" type="number" inputmode="numeric" min="0" data-svc="${s.id}" data-k="price" value="${+s.price || 0}"><input class="inp sm num" type="number" inputmode="numeric" min="0" data-svc="${s.id}" data-k="priceRegular" value="${+s.priceRegular || ''}" placeholder="—">`}<label class="switch"><input type="checkbox" data-svc="${s.id}" data-k="active" ${s.active !== false ? 'checked' : ''}></label></div>`).join('')}
+  </div>
+  <div class="card"><div class="card-h"><h3>${I.zap} Lazer — daqiqaga narx</h3></div>
+    <p class="help" style="margin-top:0">Lazer xizmati faqat daqiqaga hisoblanadi: buyurtmada fayl yoki rasm yuklanganda dastur lazer necha daqiqa ishlashini hisoblaydi va shu narxga ko'paytiradi.</p>
+    <div class="grid3"><label class="fld"><span>1 daqiqa narxi, so'm</span><input class="inp num" type="number" inputmode="numeric" min="0" data-lz="rate" value="${+lz.rate || ''}" placeholder="Masalan: 3000"></label>
+      <label class="fld"><span>Doimiy mijozga 1 daqiqa (ixtiyoriy)</span><input class="inp num" type="number" inputmode="numeric" min="0" data-lz="rateRegular" value="${+lz.rateRegular || ''}" placeholder="—"></label>
+      <label class="fld"><span>Qaysi xizmat</span><select class="inp" data-lz="svcId"><option value="">Avtomatik (nomida «Lazer»)</option>${services(true).map(x => `<option value="${x.id}" ${lz.svcId === x.id ? 'selected' : ''}>${esc(x.name)}</option>`).join('')}</select></label></div>
+    <div class="flabel" style="margin-top:14px">Materiallar (laser dasturingizdagi tezlik)</div>
+    <div class="lz-mat small muted" style="font-weight:700;border-top:0"><span class="lm-n">Material</span><span>Kesish, mm/s</span><span>Gravyura, mm/s</span><span>O'tish</span><span></span></div>
+    ${lz.mats.map((x, i) => `<div class="lz-mat"><input class="inp sm lm-n" data-lzm="${i}" data-k="name" value="${esc(x.name)}"><input class="inp sm num" type="number" inputmode="decimal" min="0.1" step="0.1" data-lzm="${i}" data-k="cut" value="${+x.cut || ''}"><input class="inp sm num" type="number" inputmode="decimal" min="0.1" step="0.1" data-lzm="${i}" data-k="eng" value="${+x.eng || ''}"><input class="inp sm num" type="number" inputmode="numeric" min="1" data-lzm="${i}" data-k="passes" value="${+x.passes || 1}"><button class="icon-btn" data-act="lz-mat-del" data-i="${i}" aria-label="O'chirish" ${lz.mats.length < 2 ? 'disabled' : ''}>${I.trash}</button></div>`).join('')}
+    <div style="margin-top:8px"><button class="btn sm" data-act="lz-mat-add">${I.plus} Material</button></div>
+    <div class="grid3" style="margin-top:14px"><label class="fld"><span>Har bir teshish, soniya</span><input class="inp num" type="number" inputmode="decimal" min="0" step="0.1" data-lz="pierce" value="${+lz.pierce}"></label>
+      <label class="fld"><span>Gravyura qadami, mm</span><input class="inp num" type="number" inputmode="decimal" min="0.01" step="0.01" data-lz="interval" value="${+lz.interval}"></label>
+      <label class="fld"><span>Yurish va sekinlashish uchun, %</span><input class="inp num" type="number" inputmode="numeric" min="0" data-lz="extra" value="${+lz.extra}"></label></div>
+    <p class="help">Tezlikni lazer dasturida (RDWorks, LightBurn) shu material uchun qo'yadigan qiymatingizdan oling. Bir-ikki ishni soatga qarab tekshirib, farq bo'lsa "%" ni to'g'rilang.</p>
   </div>
   <div class="card"><div class="card-h"><h3>Umumiy</h3></div><div class="grid3">
     <label class="fld"><span>Korxona nomi</span><input class="inp" data-set="company" value="${esc(st.company)}"></label>
@@ -1519,7 +1563,7 @@ function tcard({o, it}, free = false){
   const st = it.st || 'kutmoqda';
   return `<article class="tcard">
     <div class="row-gap"><b>№${o.no}</b><span class="muted small">${shortDay(o.day)} · ${fmtTime(o.createdAt)}</span><span class="spacer"></span>${isOverdue(o) ? `<span class="tag bad">${I.clock} Muddat o'tgan</span>` : (o.due ? `<span class="tag">${I.clock} ${fmtDT(new Date(o.due).getTime())}</span>` : '')}${itemPill(st)}</div>
-    <div class="tc-svc">${esc(svcShort(it.name))} — <b class="num">${money(it.qty)} juft</b></div>
+    <div class="tc-svc">${esc(svcShort(it.name))} — <b class="num">${money(it.qty)} juft</b>${it.pm ? ` · <b class="num">${fmtMin(it.min)} daqiqa</b>` : ''}</div>${it.lz?.file ? `<div class="small muted">${esc(it.lz.file)}${it.lz.mat ? ' · ' + esc(it.lz.mat) : ''}</div>` : ''}
     <div class="muted">${esc(o.clientName || '—')}${o.note ? ' · ' + esc(o.note) : ''}</div>
     ${(o.items || []).length > 1 ? `<div class="oc-i">${itemChips(o)}</div>` : ''}
     <div class="tc-f">${free ? `<button class="btn pri lg" data-act="item-claim" data-id="${o.id}" data-k="${it.k}">${I.hand} Ishni olish</button>`
@@ -1587,11 +1631,11 @@ function openOrderForm(order = null, preset = {}){
   </form>
   <div class="mf"><button class="btn" data-act="close">Bekor</button><button class="btn pri lg" data-fa="save">${I.check} Saqlash</button></div>`;
   openModal(html, {onMount: (el, m) => {
-    const calc = () => { const sub = F.items.reduce((s, i) => s + Math.round((+i.qty || 0) * (+i.price || 0)), 0); const disc = Math.min(sub, Math.max(0, +F.discount || 0)); return {sub, disc, total: sub - disc, qty: F.items.reduce((s, i) => s + (+i.qty || 0), 0)} };
+    const calc = () => { const sub = F.items.reduce((s, i) => s + itemSum(i), 0); const disc = Math.min(sub, Math.max(0, +F.discount || 0)); return {sub, disc, total: sub - disc, qty: F.items.reduce((s, i) => s + (+i.qty || 0), 0)} };
     const upd = () => {
       const c = calc(); $('#t-qty', el).textContent = money(c.qty); $('#t-sub', el).textContent = money(c.sub); $('#t-total', el).textContent = som(c.total);
       const r = $('#t-rest', el); if (r) r.textContent = money(Math.max(0, c.total - (+F.payNow || 0)));
-      F.items.forEach((it, i) => { const s = el.querySelector(`[data-isum="${i}"]`); if (s) s.textContent = money(Math.round((+it.qty || 0) * (+it.price || 0))) });
+      F.items.forEach((it, i) => { const s = el.querySelector(`[data-isum="${i}"]`); if (s) s.textContent = money(itemSum(it)) });
     };
     const renderClient = (focus) => {
       const box = $('#f-client', el), c = Store.get('clients', F.clientId);
@@ -1614,14 +1658,21 @@ function openOrderForm(order = null, preset = {}){
       box.innerHTML = F.items.map((it, i) => `<div class="item" data-i="${i}">
         <div class="i-svc"><span class="ilbl">Xizmat</span><select class="inp sm" data-ik="sid">${svcOptions(it.sid)}</select></div>
         <div><span class="ilbl">Juft</span><div class="qty"><button type="button" data-fa="q-" data-i="${i}">−</button><input type="number" inputmode="numeric" min="0" data-ik="qty" value="${it.qty}"><button type="button" data-fa="q+" data-i="${i}">+</button></div></div>
-        <div><span class="ilbl">Narx</span><input class="inp sm num" type="number" inputmode="numeric" min="0" data-ik="price" value="${it.price}"></div>
+        ${it.pm ? `<div><span class="ilbl">Daqiqa</span><input class="inp sm num" type="number" inputmode="decimal" min="0" step="0.1" data-ik="min" value="${+it.min || ''}" placeholder="daqiqa"></div>`
+          : `<div><span class="ilbl">Narx</span><input class="inp sm num" type="number" inputmode="numeric" min="0" data-ik="price" value="${it.price}"></div>`}
         <div class="i-emp"><span class="ilbl">Hodim</span><select class="inp sm" data-ik="empId">${empOptions(it.empId, it.sid)}</select></div>
-        <div class="isum num" data-isum="${i}">${money(Math.round(it.qty * it.price))}</div>
-        <button type="button" class="icon-btn idel" data-fa="del" data-i="${i}" aria-label="O'chirish">${I.x}</button></div>`).join('');
+        <div class="isum num" data-isum="${i}">${money(itemSum(it))}</div>
+        <button type="button" class="icon-btn idel" data-fa="del" data-i="${i}" aria-label="O'chirish">${I.x}</button>
+        ${it.pm ? `<div class="lz-sub"><button type="button" class="btn sm pri" data-fa="lz-calc" data-i="${i}">${I.file} Fayl yoki rasmdan hisoblash</button>
+          <span class="row-gap small">× ${Session.isAdmin() ? `<input class="inp sm num" style="width:92px" type="number" inputmode="numeric" min="0" data-ik="rate" value="${+it.price || 0}">` : `<b class="num">${money(it.price)}</b>`} so'm / daqiqa</span>
+          ${it.lz?.file ? `<span class="small muted">${esc(it.lz.file)}${it.lz.mat ? ' · ' + esc(it.lz.mat) : ''}${it.lz.perPair ? ` · 1 juftga ${fmtMin(it.lz.oneMin)} daq` : ''}</span>` : `<span class="small muted">Daqiqani qo'lda ham yozish mumkin</span>`}
+          ${!(+it.price > 0) ? `<span class="small" style="color:var(--bad)">Daqiqa narxi kiritilmagan (Sozlamalar → Lazer)</span>` : ''}</div>` : ''}</div>`).join('');
       upd();
     };
+    // Fayl 1 juft uchun hisoblangan bo'lsa, juft soni o'zgarganda daqiqa ham o'zgaradi
+    const lzQty = (it, i) => { if (!it.pm || !it.lz?.perPair || it.lz.manual) return; it.min = ceil1(it.lz.oneMin * (+it.qty || 0)); const inp = el.querySelector(`.item[data-i="${i}"] [data-ik="min"]`); if (inp) inp.value = it.min || '' };
     const repriceAuto = () => { F.items.forEach(it => { if (it.auto) it.price = svcPrice(Store.get('services', it.sid), F.clientId) }); renderItems() };
-    const addItem = sid => { const s = Store.get('services', sid); if (!s) return; F.items.push({k: uid(), sid, name: s.name, unit: s.unit || 'juft', qty: 1, price: svcPrice(s, F.clientId), empId: defaultEmpFor(sid), st: 'kutmoqda', auto: true}); renderItems(); const q = el.querySelector(`.item[data-i="${F.items.length - 1}"] [data-ik="qty"]`); q?.focus(); q?.select() };
+    const addItem = sid => { const s = Store.get('services', sid); if (!s) return; const it = {k: uid(), sid, name: s.name, unit: s.unit || 'juft', qty: 1, price: svcPrice(s, F.clientId), empId: defaultEmpFor(sid), st: 'kutmoqda', auto: true}; if (isLaserSvc(sid)) Object.assign(it, {pm: 1, min: 0}); F.items.push(it); renderItems(); const q = el.querySelector(`.item[data-i="${F.items.length - 1}"] [data-ik="qty"]`); q?.focus(); q?.select() };
     const pick = id => { F.clientId = id; F.mode = 'selected'; renderClient(); repriceAuto() };
     renderClient(!edit && !preset.clientId); renderItems();
 
@@ -1643,14 +1694,15 @@ function openOrderForm(order = null, preset = {}){
       if (t.id === 'f-pay') { F.payNow = +t.value || 0; upd() }
       const row = t.closest('.item'); if (row && t.dataset.ik) {
         const it = F.items[+row.dataset.i], k = t.dataset.ik;
-        if (k === 'qty') { it.qty = Math.max(0, +t.value || 0); upd() }
-        if (k === 'price') { it.price = Math.max(0, +t.value || 0); it.auto = false; upd() }
+        if (k === 'qty') { it.qty = Math.max(0, +t.value || 0); lzQty(it, +row.dataset.i); upd() }
+        if (k === 'price' || k === 'rate') { it.price = Math.max(0, +t.value || 0); it.auto = false; upd() }
+        if (k === 'min') { it.min = Math.max(0, +t.value || 0); if (it.lz) it.lz.manual = true; upd() }
       }
     });
     el.addEventListener('change', e => {
       const t = e.target, row = t.closest('.item'); if (!row || !t.dataset.ik) return;
       const it = F.items[+row.dataset.i];
-      if (t.dataset.ik === 'sid') { const s = Store.get('services', t.value); it.sid = t.value; it.name = s?.name || ''; it.price = svcPrice(s, F.clientId); it.auto = true; it.empId = defaultEmpFor(t.value); renderItems() }
+      if (t.dataset.ik === 'sid') { const s = Store.get('services', t.value); it.sid = t.value; it.name = s?.name || ''; it.price = svcPrice(s, F.clientId); it.auto = true; it.empId = defaultEmpFor(t.value); if (isLaserSvc(t.value)) { it.pm = 1; it.min = +it.min || 0 } else { delete it.pm; delete it.min; delete it.lz } renderItems() }
       if (t.dataset.ik === 'empId') it.empId = t.value;
     });
     el.addEventListener('click', e => {
@@ -1658,7 +1710,8 @@ function openOrderForm(order = null, preset = {}){
       const a = b.dataset.fa, i = +b.dataset.i;
       if (a === 'add') addItem(b.dataset.id);
       if (a === 'del') { F.items.splice(i, 1); renderItems() }
-      if (a === 'q-' || a === 'q+') { const it = F.items[i]; it.qty = Math.max(0, (+it.qty || 0) + (a === 'q+' ? 1 : -1)); const inp = el.querySelector(`.item[data-i="${i}"] [data-ik="qty"]`); if (inp) inp.value = it.qty; upd() }
+      if (a === 'q-' || a === 'q+') { const it = F.items[i]; it.qty = Math.max(0, (+it.qty || 0) + (a === 'q+' ? 1 : -1)); const inp = el.querySelector(`.item[data-i="${i}"] [data-ik="qty"]`); if (inp) inp.value = it.qty; lzQty(it, i); upd() }
+      if (a === 'lz-calc') { const it = F.items[i]; openLaserCalc(it, r => { it.min = r.min; it.lz = r.lz; renderItems() }) }
       if (a === 'pick') pick(b.dataset.id);
       if (a === 'c-clear' || a === 'c-search') { F.mode = 'search'; F.clientId = ''; renderClient(true); repriceAuto() }
       if (a === 'c-new') { F.mode = 'new'; F.clientId = ''; const q = b.dataset.q || ''; if (q) { if (digits(q).length >= 5 && digits(q).length >= q.replace(/\s/g, '').length - 1) F.np = q; else F.nn = q } renderClient(true); repriceAuto() }
@@ -1676,8 +1729,9 @@ function openOrderForm(order = null, preset = {}){
         cid = ex ? ex.id : Store.save('clients', {name: name || fmtPhone(phone), phone, firm: F.nf.trim(), typeMode: 'auto', source: 'buyurtma'}).id;
       }
       if (!cid) return toast('Mijozni tanlang yoki yangi mijoz kiriting', 'bad');
-      const items = F.items.filter(i => i.sid && +i.qty > 0).map(i => { const o = {k: i.k || uid(), sid: i.sid, name: i.name, unit: i.unit || 'juft', qty: +i.qty, price: +i.price || 0, sum: Math.round((+i.qty) * (+i.price || 0)), empId: i.empId || '', st: i.st || 'kutmoqda'}; if (i.startedAt) o.startedAt = i.startedAt; if (i.doneAt) o.doneAt = i.doneAt; return o });
+      const items = F.items.filter(i => i.sid && +i.qty > 0).map(i => { const o = {k: i.k || uid(), sid: i.sid, name: i.name, unit: i.unit || 'juft', qty: +i.qty, price: +i.price || 0, sum: itemSum(i), empId: i.empId || '', st: i.st || 'kutmoqda'}; if (i.pm) { o.pm = 1; o.min = +i.min || 0; if (i.lz) o.lz = i.lz } if (i.startedAt) o.startedAt = i.startedAt; if (i.doneAt) o.doneAt = i.doneAt; return o });
       if (!items.length) return toast("Kamida bitta xizmat qo'shing", 'bad');
+      if (items.some(i => i.pm && !(i.min > 0))) return toast('Lazer uchun daqiqani kiriting yoki fayldan hisoblang', 'bad');
       const c = calc(), cl = Store.get('clients', cid);
       const base = {clientId: cid, clientName: cl?.name || '', clientPhone: cl?.phone || '', qty: c.qty, subtotal: c.sub, discount: c.disc, total: c.total, note: F.note.trim(), due: F.due || ''};
       items.forEach(i => i.empId && LS.set('paso_emp_' + i.sid, i.empId));
@@ -1694,6 +1748,129 @@ function openOrderForm(order = null, preset = {}){
   }});
 }
 
+/* ---------- lazer hisoblagich (fayl / rasm → daqiqa) ---------- */
+function openLaserCalc(it, onApply){
+  const L = LZ(), admin = Session.isAdmin();
+  const C = {file: '', type: '', res: null, img: null, scale: 1, imgW: '', imgMode: 'cut', mat: L.mats.find(m => m.id === it.lz?.matId)?.id || L.mats[0]?.id || '', perPair: it.lz ? !!it.lz.perPair : true, copies: 1, modes: {}, err: '', busy: false};
+  const html = `<div class="mh"><h2>${I.zap} Lazer vaqtini hisoblash</h2><button class="icon-btn" data-lz-x="close" aria-label="Yopish">${I.x}</button></div>
+  <div class="mb form" id="lzc">
+    <div class="fsec"><div class="flabel">1. Fayl yoki rasm</div>
+      <label class="btn" style="width:100%;justify-content:center">${I.up} Fayl tanlash (SVG, DXF yoki rasm)<input type="file" id="lz-file" accept=".svg,.dxf,image/svg+xml,image/png,image/jpeg,image/webp,image/*" hidden></label>
+      <p class="help" style="margin:6px 2px 0">SVG va DXF eng aniq natija beradi (CorelDRAW, LightBurn, RDWorks'dan saqlash mumkin). Rasm bo'lsa: naqsh oq qog'ozda, tepadan, tekis tushirilgan bo'lsin.</p></div>
+    <div id="lz-body"></div>
+  </div>
+  <div class="mf"><button class="btn" data-lz-x="close">Bekor</button><button class="btn pri lg" data-lz-x="apply" id="lz-apply" disabled>${I.check} Qo'llash</button></div>`;
+  openModal(html, {onMount: (el, m) => {
+    const layersNow = () => {
+      if (C.img) { const s = (+C.imgW > 0 && C.img.bw) ? +C.imgW / C.img.bw : 0; return [{key: 'img', label: 'Rasmdagi naqsh', color: '#333', len: C.img.perimPx * s, area: C.img.areaPx * s * s, n: C.img.pieces, mode: C.imgMode}] }
+      if (!C.res) return [];
+      return C.res.layers.map(x => ({...x, len: x.len * C.scale, area: x.area * C.scale * C.scale, mode: C.modes[x.key] || x.kind}));
+    };
+    const result = () => {
+      const mat = L.mats.find(x => x.id === C.mat) || L.mats[0], lay = layersNow();
+      if (!lay.length || (C.img && !(+C.imgW > 0))) return null;
+      const e = LZG.estimate(lay, mat, L), oneMin = ceil1(e.min), copies = C.perPair ? (+it.qty || 1) : Math.max(1, +C.copies || 1), min = ceil1(e.min * copies);
+      return {e, mat, oneMin, copies, min, sum: Math.round(min * (+it.price || 0))};
+    };
+    const preview = () => {
+      const cv = $('#lz-cv', el); if (!cv) return;
+      const ctx = cv.getContext('2d'), W = cv.width = cv.clientWidth * 2 || 600, H = cv.height = Math.round(W * 0.42);
+      if (!ctx) return;
+      ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, W, H);
+      if (C.img) { const t = document.createElement('canvas'); t.width = C.img.W; t.height = C.img.H; const tx = t.getContext('2d'), id = tx.createImageData(C.img.W, C.img.H);
+        for (let i = 0; i < C.img.mask.length; i++) { const v = C.img.mask[i] ? 40 : 255; id.data[i * 4] = id.data[i * 4 + 1] = id.data[i * 4 + 2] = v; id.data[i * 4 + 3] = 255 }
+        tx.putImageData(id, 0, 0); const k = Math.min(W / C.img.W, H / C.img.H); ctx.drawImage(t, (W - C.img.W * k) / 2, (H - C.img.H * k) / 2, C.img.W * k, C.img.H * k); return }
+      const r = C.res; if (!r || !r.w || !r.h) return;
+      const k = Math.min((W - 20) / r.w, (H - 20) / r.h), ox = (W - r.w * k) / 2, oy = (H - r.h * k) / 2;
+      ctx.lineWidth = 1.5; ctx.lineJoin = 'round';
+      for (const sh of r.shapes) {
+        const mode = C.modes[sh.key] || sh.kind; if (mode === 'off') ctx.globalAlpha = 0.18; else ctx.globalAlpha = 1;
+        ctx.beginPath(); sh.pts.forEach(([x, y], i) => { const px = ox + (x - r.x0) * k, py = oy + (y - r.y0) * k; i ? ctx.lineTo(px, py) : ctx.moveTo(px, py) }); if (sh.closed) ctx.closePath();
+        const col = /^#[0-9a-f]{6}$/i.test(sh.color) && sh.color.toLowerCase() !== '#ffffff' ? sh.color : '#c8102e';
+        if (mode === 'eng') { ctx.fillStyle = col; ctx.globalAlpha *= 0.55; ctx.fill('evenodd'); ctx.globalAlpha = mode === 'off' ? 0.18 : 1 }
+        ctx.strokeStyle = col; ctx.stroke();
+      }
+      ctx.globalAlpha = 1;
+    };
+    const resHTML = () => {
+      const R = result();
+      if (!R) return `<div class="help">${C.img ? "Naqshning haqiqiy kengligini (mm) kiriting." : ''}</div>`;
+      return `<div class="lz-res"><div class="mini"><div class="k">Kesish</div><div class="v num">${(R.e.cutLen / 1000).toFixed(2).replace('.', ',')} m</div></div><div class="mini"><div class="k">Gravyura</div><div class="v num">${money(R.e.engArea / 100)} sm²</div></div><div class="mini"><div class="k">Teshish</div><div class="v num">${money(R.e.pierces)}</div></div></div>
+        <div class="totals" style="margin-top:10px">
+          <div class="tl"><span>1 marta kesishga</span><b class="num">${fmtMin(R.oneMin)} daqiqa</b></div>
+          <div class="tl"><span>× ${R.copies} ${C.perPair ? 'juft' : 'marta'}</span><b class="num">${fmtMin(R.min)} daqiqa</b></div>
+          <div class="tl big"><span>Narx</span><span class="num">${som(R.sum)}</span></div>
+          <div class="small muted">${fmtMin(R.min)} daqiqa × ${money(it.price)} so'm. Saqlashdan oldin daqiqani buyurtmada o'zgartirish mumkin.</div>
+        </div>`;
+    };
+    const updRes = () => { const b = $('#lz-res', el); if (b) b.innerHTML = resHTML(); $('#lz-apply', el).disabled = !result(); preview() };
+    const renderBody = () => {
+      const box = $('#lz-body', el);
+      if (C.busy) { box.innerHTML = `<div class="help" style="padding:12px 2px">Fayl o'qilmoqda…</div>`; return }
+      if (C.err) { box.innerHTML = `<div class="banner bad" style="margin-top:8px"><div>${esc(C.err)}</div></div>`; return }
+      if (!C.res && !C.img) { box.innerHTML = ''; return }
+      const lay = layersNow(), r = C.res;
+      box.innerHTML = `<div class="fsec"><div class="flabel">2. Tekshirish — ${esc(C.file)}</div>
+        <canvas class="lz-prev" id="lz-cv"></canvas>
+        ${C.img ? `<div class="grid2 stack" style="margin-top:8px"><label class="fld"><span>Naqshning haqiqiy kengligi, mm</span><input class="inp num" type="number" inputmode="decimal" min="1" id="lz-imgw" value="${esc(C.imgW)}" placeholder="Masalan: 280"></label>
+            <label class="fld"><span>Nima qilinadi</span><select class="inp" id="lz-imgmode"><option value="cut" ${C.imgMode === 'cut' ? 'selected' : ''}>Kontur bo'yicha kesish</option><option value="eng" ${C.imgMode === 'eng' ? 'selected' : ''}>Butun yuzani gravyura</option></select></label></div>
+            <p class="help" style="margin:6px 2px 0">Rasm ${C.img.bw}×${C.img.bh} piksel, ${C.img.pieces} ta bo'lak topildi. Qora qism — naqsh. Rasmdan hisob taxminiy, SVG/DXF aniqroq.</p>`
+        : `<div class="grid2 stack" style="margin-top:8px"><label class="fld"><span>Kenglik, mm</span><input class="inp num" type="number" inputmode="decimal" min="0.1" step="0.1" id="lz-w" value="${Math.round(r.w * C.scale * 10) / 10}"></label><label class="fld"><span>Balandlik, mm</span><input class="inp num" type="number" inputmode="decimal" min="0.1" step="0.1" id="lz-h" value="${Math.round(r.h * C.scale * 10) / 10}"></label></div>
+            ${r.notes?.length ? `<div class="help" style="color:var(--warn,#b7791f);margin:6px 2px 0">${r.notes.map(esc).join('<br>')}</div>` : ''}
+            <div style="margin-top:8px">${lay.map(x => `<div class="lz-lay"><span class="lz-sw" style="background:${/^#[0-9a-f]{6}$/i.test(x.color) ? x.color : '#c8102e'}"></span><span class="small"><b>${esc(x.label)}</b> ${esc(/^#/.test(x.color) ? x.color : '')} · ${x.n} ta</span><span class="small num ll-v">${(x.len / 1000).toFixed(2).replace('.', ',')} m${x.area ? ` · ${money(x.area / 100)} sm²` : ''}</span>
+              <select class="inp sm" data-lz-mode="${esc(x.key)}"><option value="cut" ${x.mode === 'cut' ? 'selected' : ''}>Kesish</option><option value="eng" ${x.mode === 'eng' ? 'selected' : ''}>Gravyura</option><option value="off" ${x.mode === 'off' ? 'selected' : ''}>Hisobga olmaslik</option></select></div>`).join('')}</div>`}
+      </div>
+      <div class="fsec"><div class="flabel">3. Material va soni</div>
+        <div class="grid2 stack"><label class="fld"><span>Material</span><select class="inp" id="lz-mat">${L.mats.map(x => `<option value="${esc(x.id)}" ${x.id === C.mat ? 'selected' : ''}>${esc(x.name)} — ${+x.cut || 0} mm/s</option>`).join('')}</select></label>
+          <label class="fld"><span>Necha marta kesiladi</span>${C.perPair ? `<input class="inp num" disabled value="${+it.qty || 1} (juft soni)">` : `<input class="inp num" type="number" inputmode="numeric" min="1" id="lz-copies" value="${C.copies}">`}</label></div>
+        <label class="switch" style="margin-top:8px"><input type="checkbox" id="lz-pp" ${C.perPair ? 'checked' : ''}> Fayl 1 juft uchun — juft soniga ko'paytirilsin</label></div>
+      <div class="fsec"><div class="flabel">Natija</div><div id="lz-res"></div></div>`;
+      updRes();
+    };
+    renderBody();
+    el.addEventListener('change', async e => {
+      const t = e.target;
+      if (t.id === 'lz-file') {
+        const f = t.files?.[0]; if (!f) return;
+        Object.assign(C, {file: f.name, res: null, img: null, scale: 1, modes: {}, err: '', busy: true}); renderBody();
+        try {
+          const nm = f.name.toLowerCase();
+          if (f.size > 25 * 1024 * 1024) throw new Error('Fayl juda katta (25 MB dan ortiq)');
+          if (nm.endsWith('.svg') || f.type === 'image/svg+xml') { C.type = 'svg'; C.res = LZG.parseSVG(await f.text()) }
+          else if (nm.endsWith('.dxf')) { C.type = 'dxf'; C.res = LZG.parseDXF(await f.text()) }
+          else if (f.type.startsWith('image/') || /\.(png|jpe?g|webp|bmp|gif|heic)$/.test(nm)) { C.type = 'img'; C.img = await LZG.analyzeImage(f); if (!C.img.areaPx) throw new Error('Rasmda naqsh topilmadi') }
+          else throw new Error("Bu fayl turi o'qilmaydi. SVG, DXF yoki rasm (JPG, PNG) yuklang. CDR/AI fayllarni SVG yoki DXF qilib saqlang.");
+          if (C.res && !C.res.layers.length) throw new Error('Faylda chiziq topilmadi. Matn bo\'lsa — egri chiziqqa aylantirib qayta saqlang.');
+        } catch (err) { C.res = C.img = null; C.err = err.message || String(err) }
+        C.busy = false; renderBody(); return;
+      }
+      if (t.id === 'lz-imgmode') { C.imgMode = t.value; updRes(); return }
+      if (t.id === 'lz-mat') { C.mat = t.value; updRes(); return }
+      if (t.id === 'lz-pp') { C.perPair = t.checked; renderBody(); return }
+      if (t.dataset.lzMode) { C.modes[t.dataset.lzMode] = t.value; updRes(); return }
+    });
+    el.addEventListener('input', e => {
+      const t = e.target;
+      if (t.id === 'lz-imgw') { C.imgW = t.value; updRes() }
+      if (t.id === 'lz-copies') { C.copies = +t.value || 1; updRes() }
+      if ((t.id === 'lz-w' || t.id === 'lz-h') && C.res && +t.value > 0) {
+        C.scale = +t.value / (t.id === 'lz-w' ? C.res.w : C.res.h) || 1;
+        const o = $(t.id === 'lz-w' ? '#lz-h' : '#lz-w', el); if (o) o.value = Math.round((t.id === 'lz-w' ? C.res.h : C.res.w) * C.scale * 10) / 10;
+        updRes();
+      }
+    });
+    el.addEventListener('click', e => {
+      const b = e.target.closest('[data-lz-x]'); if (!b) return; e.preventDefault(); e.stopPropagation();
+      if (b.dataset.lzX === 'close') return closeModal(m);
+      const R = result(); if (!R) return;
+      const r = C.res;
+      onApply({min: R.min, lz: {file: C.file.slice(0, 120), type: C.type, matId: R.mat?.id || '', mat: R.mat?.name || '', w: r ? Math.round(r.w * C.scale) : +C.imgW || 0, h: r ? Math.round(r.h * C.scale) : (C.img && +C.imgW ? Math.round(C.img.bh * +C.imgW / C.img.bw) : 0),
+        cutM: Math.round(R.e.cutLen) / 1000, engCm2: Math.round(R.e.engArea / 100), pierces: R.e.pierces, oneMin: Math.round(R.e.min * 1000) / 1000, perPair: C.perPair, copies: R.copies}});
+      closeModal(m); toast(`Lazer: ${fmtMin(R.min)} daqiqa`, 'good');
+    });
+  }});
+}
+
 function orderDetailHTML(id){
   const o = getOrder(id); if (!o) return null;
   const c = Store.get('clients', o.clientId), s = STATUS[o.status] || STATUS.qabul, paid = paidOf(o), rem = remaining(o), admin = Session.isAdmin();
@@ -1705,7 +1882,7 @@ function orderDetailHTML(id){
     <div class="csel" data-act="client-open" data-id="${o.clientId}" style="cursor:pointer"><div class="av">${esc(initials(c?.name || o.clientName))}</div><div style="flex:1;min-width:0"><div class="row-t">${esc(c?.name || o.clientName || '—')} ${clientBadge(c)}</div><div class="row-s">${esc(fmtPhone(c?.phone || o.clientPhone))}${c?.tgChatId ? ' · Telegram ✓' : ''}</div></div>${c?.phone ? `<a class="btn sm" href="tel:${esc(normPhone(c.phone))}" onclick="event.stopPropagation()">${I.phone}</a>` : ''}</div>
     ${o.note || o.due ? `<div class="row-gap" style="margin-top:10px">${o.note ? `<span class="tag">${esc(o.note)}</span>` : ''}${o.due ? `<span class="tag ${isOverdue(o) ? 'bad' : ''}">${I.clock} Muddat: ${fmtDT(new Date(o.due).getTime())}</span>` : ''}</div>` : ''}
     <div class="sec"><div class="flabel">Xizmatlar va hodimlar</div>
-      ${(o.items || []).map(it => `<div class="irow"><div class="nm"><b>${esc(svcShort(it.name))}</b> — <span class="num">${money(it.qty)} juft × ${money(it.price)} = <b>${money(it.sum)}</b></span><div class="small muted">${it.doneAt ? 'Tayyor: ' + fmtDT(it.doneAt) : it.startedAt ? 'Boshlangan: ' + fmtDT(it.startedAt) : ''}</div></div>
+      ${(o.items || []).map(it => `<div class="irow"><div class="nm"><b>${esc(svcShort(it.name))}</b> — <span class="num">${esc(itemCalcText(it)).replace(/= ([^=]+)$/, '= <b>$1</b>')}</span>${it.lz?.file ? `<div class="small muted">${I.file} ${esc(it.lz.file)}${it.lz.mat ? ' · ' + esc(it.lz.mat) : ''}</div>` : ''}<div class="small muted">${it.doneAt ? 'Tayyor: ' + fmtDT(it.doneAt) : it.startedAt ? 'Boshlangan: ' + fmtDT(it.startedAt) : ''}</div></div>
         ${admin && !['topshirildi', 'bekor'].includes(o.status) ? `<select class="inp sm" style="width:auto;max-width:190px" data-act-chg="item-emp" data-id="${o.id}" data-k="${it.k}">${empOptions(it.empId, it.sid)}</select>` : `<span class="small">${esc(empName(it.empId) || "Bo'sh")}</span>`}
         ${admin && !['topshirildi', 'bekor'].includes(o.status) ? `<div class="seg" style="flex:none">${Object.entries(ITEM_ST).map(([k, v]) => `<button class="${(it.st || 'kutmoqda') === k ? 'on' : ''}" data-act="item-st" data-id="${o.id}" data-k="${it.k}" data-st="${k}">${v.label}</button>`).join('')}</div>` : itemPill(it.st)}</div>`).join('')}
     </div>
@@ -1941,6 +2118,8 @@ const ACT = {
   'emp-open': el => openModal('', {live: () => empDetailHTML(el.dataset.id)}),
   'emp-edit': el => { if (modals.length) closeModal(); openEmpForm(Store.get('employees', el.dataset.id)) },
   'my-pin': openPinChange,
+  'lz-mat-add': () => saveLZ({mats: [...LZ().mats, {id: uid(), name: 'Yangi material', cut: 20, eng: 300, passes: 1}]}),
+  'lz-mat-del': async el => { const mats = LZ().mats; const x = mats[+el.dataset.i]; if (!x || mats.length < 2) return; if (await confirmBox(`«${x.name}» o'chirilsinmi?`, {ok: "O'chirish", danger: true})) saveLZ({mats: mats.filter((_, i) => i !== +el.dataset.i)}) },
   'svc-add': () => Store.save('services', {name: 'Yangi xizmat', unit: 'juft', price: 0, priceRegular: 0, active: true, order: services(true).length}),
   'bot-test': () => botConnect(($('#bot-token')?.value || '').trim()),
   'bot-connect': () => botConnect((state.botTok || '').trim()),
@@ -1990,6 +2169,9 @@ document.addEventListener('change', e => {
   if (t.dataset.bind && (t.type === 'date' || t.tagName === 'SELECT')) { setPath(t.dataset.bind, t.value || (t.dataset.bind === 'sd' ? todayKey() : '')); renderView(); return }
   if (t.dataset.set) { const k = t.dataset.set; saveSettings({[k]: k === 'regularThreshold' ? Math.max(1, +t.value || 3) : t.value}); toast('Saqlandi'); return }
   if (t.dataset.svc) { const k = t.dataset.k; Store.save('services', {id: t.dataset.svc, [k]: k === 'active' ? t.checked : (k === 'name' ? t.value.trim() : Math.max(0, +t.value || 0))}); toast('Saqlandi'); return }
+
+  if (t.dataset.lz) { const k = t.dataset.lz; saveLZ({[k]: k === 'svcId' ? t.value : Math.max(0, +t.value || 0)}); toast('Saqlandi'); return }
+  if (t.dataset.lzm) { const mats = LZ().mats.map(x => ({...x})), x = mats[+t.dataset.lzm]; if (!x) return; const k = t.dataset.k; x[k] = k === 'name' ? (t.value.trim() || x.name) : Math.max(k === 'passes' ? 1 : 0.1, +t.value || 0); saveLZ({mats}); toast('Saqlandi'); return }
 
   if (t.dataset.actChg === 'bot-off') { t.checked ? LS.del('paso_bot_off') : LS.set('paso_bot_off', '1'); Bot.tick(); scheduleRender(); return }
   if (t.dataset.actChg === 'item-emp') { setItemEmp(t.dataset.id, t.dataset.k, t.value); toast('Hodim biriktirildi'); return }

@@ -1,4 +1,4 @@
-# PASO — usluga xizmatlari hisob-kitobi (v1.1)
+# PASO — usluga xizmatlari hisob-kitobi (v1.4)
 
 Veb ilova: buyurtmalar, mijozlar, nasiya, ustalar KPI'si va kunlik statistika.
 Ma'lumotlar Firebase serverida saqlanadi, har bir telefon va kompyuterda offline nusxasi ham turadi.
@@ -24,6 +24,14 @@ Telefonda saytni ochib, brauzer menyusidan **"Bosh ekranga qo'shish"**ni tanlang
 - **Admin** — hamma narsani ko'radi va boshqaradi.
 - **Hodim** (lazerchi, stilkachi, kuroychi…) — PIN bilan kiradi va faqat o'z ishlari, KPI'si va tarixini ko'radi.
   Buyurtmadagi hamma xizmatlar tayyor bo'lgach, buyurtma o'zi "Tayyor" holatiga o'tadi va mijozga bot orqali summasi bilan xabar boradi.
+
+## Lazer — daqiqaga narx (v1.4)
+- **Sozlamalar → Lazer — daqiqaga narx**: 1 daqiqa narxini (oddiy va doimiy mijoz uchun) yozing.
+  Materiallar ro'yxatidagi kesish (mm/s) va gravyura (mm²/s) tezliklarini lazer dasturingizdagi (RDWorks / LightBurn) qiymatlarga to'g'rilang.
+- Buyurtmada Lazer xizmati qo'shilsa, narx o'rniga **Daqiqa** chiqadi. **"Fayl yoki rasmdan hisoblash"** tugmasi SVG/DXF chizmani
+  (yoki rasmni, taxminan) o'qib, kesish uzunligi va gravyura yuzasidan daqiqani hisoblaydi. Narx = daqiqa × 1 daqiqa narxi.
+- Daqiqani qo'lda ham yozish mumkin. Hisob natijasi saqlashdan oldin o'zgartiriladi.
+- Hisob brauzerning o'zida bajariladi, hech qanday kalit yoki tashqi xizmat ishlatilmaydi.
 
 ## Ma'lumot xavfsizligi
 - Har bir qurilma ma'lumotni o'zida ham saqlaydi: internet uzilsa ham ishlayverasiz, keyin o'zi sinxronlanadi.
