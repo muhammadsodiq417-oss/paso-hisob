@@ -1,0 +1,8 @@
+{
+  "name": "paso-dokon",
+  "productName": "PASO Dokon",
+  "version": "2.1.0",
+  "description": "PASO Do'kon — savdo, kassa, ombor va nasiya dasturi",
+  "main": "main.js",
+  "private": true
+}

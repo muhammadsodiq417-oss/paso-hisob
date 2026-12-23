@@ -1,11 +1,42 @@
 {
-  "version": "1.2.2",
-  "date": "2026-11-28",
+  "version": "2.1.0",
+  "date": "2026-12-23",
   "notes": [
-    "Dollarda to'langanda 1 sentdan kam farq (masalan 68 so'm) endi qaytim hisoblanmaydi",
-    "Telefonda kassa hisobi qatorlari to'g'rilandi"
+    "Bir nechta kompyuter va telefon bitta do'kon bilan ishlaydi: yozuvlar serverga o'zi ko'chadi, internet uzilsa ham sotuv to'xtamaydi",
+    "Serverga ulash: Sozlamalar → Server, PASO Uslugadagi rahbar logini va paroli bilan bir marta",
+    "Usluga va Zakatovkaga nasiyaga mol berish: o'z ilovasidan so'raydi, do'kon qoldiqni tekshirib o'zi beradi, qolmagan mol berilmaydi. Kassirga xabar chiqadi, hammasi yangi «Usluga va Zakatovka» oynasida",
+    "Nasiyaga sotilganda chek mijozga SMS bo'lib o'zi ketadi: Usluga uchun o'rnatilgan PASO SMS telefonidan"
   ],
   "log": [
+    {
+      "v": "2.1.0",
+      "date": "2026-12-23",
+      "notes": [
+        "Bir nechta kompyuter va telefon bitta do'kon bilan ishlaydi: yozuvlar serverga o'zi ko'chadi, internet uzilsa ham sotuv to'xtamaydi",
+        "Serverga ulash: Sozlamalar → Server, PASO Uslugadagi rahbar logini va paroli bilan bir marta",
+        "Usluga va Zakatovkaga nasiyaga mol berish: o'z ilovasidan so'raydi, do'kon qoldiqni tekshirib o'zi beradi, qolmagan mol berilmaydi. Kassirga xabar chiqadi, hammasi yangi «Usluga va Zakatovka» oynasida",
+        "Nasiyaga sotilganda chek mijozga SMS bo'lib o'zi ketadi: Usluga uchun o'rnatilgan PASO SMS telefonidan",
+        "Ikki oynada bir vaqtda o'zgartirilgan yozuvning hech qaysi o'zgarishi yo'qolmaydi",
+        "Tuzatildi: serverga ulangan do'konda aloqa qayta tiklanayotganda ayrim yozuv chala ko'rinib qolishi mumkin edi"
+      ]
+    },
+    {
+      "v": "2.0.0",
+      "date": "2026-12-23",
+      "notes": [
+        "Bosh sahifa yangilandi: kassadagi pul, bugungi savdo va foyda, qarzlar, kam qolgan mollar va kun yakuni bir ekranda",
+        "Windows dasturi va Android ilova: internetsiz ochiladi, o'zini o'zi yangilaydi, har kuni zaxira fayli yozadi",
+        "Barmoq bilan ishlaydigan ekranlar (monoblok) uchun katta tugmalar va ekran klaviaturasi",
+        "Shtrix-kod skaneri istalgan oynada ishlaydi: To'lov ochiq turganda skanerlansa mahsulot shu chekka qo'shiladi",
+        "Chek printeri sozlanadi: qog'oz eni, chetlari va sinov cheki; Windows'da chek oynasiz, jim chiqadi",
+        "Kamera bilan shtrix-kod o'qish internetsiz ham ishlaydi",
+        "Internet bo'lmasa ham ishlaydi, yozuvlar avval shu qurilmada saqlanadi",
+        "Qulflanganda ochiq oynalar yopilmaydi: PIN'dan keyin kirim yoki savat joyida turadi",
+        "Uzoq vaqtdan keyin qayta ochilganda PIN so'raladi",
+        "Ikki oynada ochilganda qoldiq va chek raqami bitta",
+        "Telefon raqamisiz mijoz ham saqlanadi"
+      ]
+    },
     {
       "v": "1.2.2",
       "date": "2026-11-28",
@@ -69,5 +100,38 @@
         "Hisobot: savdo, foyda, xarajat, mahsulot/hodim/to'lov turi bo'yicha; CSV"
       ]
     }
-  ]
+  ],
+  "files": {
+    "apple-touch-icon.png": "26d637434704920504e83af0a171b5a57211bb9487ef6d827a1e70fd81e6d42a",
+    "fonts/montserrat-cyrillic-600-normal.woff2": "12fe2b174f70b732553c46dae097be6a70b3f4a3d3cf305dbbbf236ac3b182b7",
+    "fonts/montserrat-cyrillic-700-normal.woff2": "c6880741986ff5648d6b6c08ebbacfe7ba77861a002bff2643b8af4221f40d34",
+    "fonts/montserrat-latin-600-normal.woff2": "d857325c360f7128b347ca924c1974967aaa886ba47dad22e4042d6c38b26a83",
+    "fonts/montserrat-latin-700-normal.woff2": "f9d9e65b15372cebcafc3acd1e664a564c5c4b23278de4d5760de9a13c530371",
+    "icon-192.png": "f2cbfa0e9e4dd1db631d142c923b275bd56d66fb1ca7b1415094ab37c8dda596",
+    "icon-512.png": "1532232c535690a95dc3d97cf14de118582b736fcf3b71872d54a4f6f1b1de21",
+    "icon-maskable.png": "3774274877987b8f2ff94c75e1227273e757fe93e595f8e90993f6bb0f2458a6",
+    "index.html": "eca4d70d3515932e2fc3c8d58389407f78ce1e0f408d149a19b17168d7db6f35",
+    "js/boot.js": "bda8976334bc8758e79895e3831ab968e781d64490afe43664d1932be979733d",
+    "js/core.js": "1d6ab70de9c953c071e132335324670d075de92b42a5e7f47c88919cd52346f0",
+    "js/dash.js": "caefa1f531d8be64387bf891fad5fb209435d67c34ac86415fd11079355c20e1",
+    "js/host.js": "d6a068767d39348683cff75187db55caca98e2c50f9adfcb664ec933dd9ee92f",
+    "js/keys.js": "65730f783e10303e6e33d965fb734ca4808416adb8759dc3b30d4256f1150b74",
+    "js/koprik.js": "5967e3ec21a97294501e58dcd84771f02ebc939f26d760324d3b9c508fbb359c",
+    "js/logic.js": "14802ae37f1a24df46ea84cda1b2ad9708b4332f9f14339300479a5ec44dd555",
+    "js/logo.js": "66282c25abd7ee2674def1857b7d353f86af40c1f3d05ed65735a379e7b50e1c",
+    "js/pos.js": "56418c9ebc21bcddf38e718c53db90914d06ab961577785062a064893aeca91b",
+    "js/scan.js": "e3078d4cc2a67dfcd131351d4e2dfeeecfa1a0fa9a2414bf057d8b9f9e1c9efa",
+    "js/sms.js": "db4d94febc87d56b24fa0e0e24fa4841c6e4599886ed4571d87bc347ef9a17c1",
+    "js/sync.js": "ba7f4b80ad38fe88073a878e7ab362d27cde3ca357d279aab14c47e3e8c64a87",
+    "js/views.js": "87dc046947ee2e6ab88b9aeefa4d88fc6d04183b26b728dbb2d322227d5afeef",
+    "js/views2.js": "b837aa4c671a1fff4aeeb90373114212ebbd7238b955535e55103509f438d1b9",
+    "lib/fb/firebase-app.js": "b31b73ef9ea34109347bc037e6070d53df66be6f3651cca615686bedcf5806d5",
+    "lib/fb/firebase-auth.js": "36185d11170c1110964d49dcf638cdf5f2622981dbbb3fd61526651e95aaab79",
+    "lib/fb/firebase-firestore.js": "009e191e8068b53ccfc670e023e87ed2c3fb42a12497f7e6ef29ab1eddb1535f",
+    "lib/zxing/LICENSE": "fb506e4ade12d7a9efa67c9d76a9a28c8e15d347ca49a69e48e29b40b34ad2ab",
+    "lib/zxing/reader.js": "456a27a109cfc6019695f19de634e8aac9e92b0b984757036de467a3c4f31057",
+    "lib/zxing/zxing_reader.wasm": "98354cd653ca45dd875673c34ab4b0e995672f3eda758d6ab79a1ed8b77811f1",
+    "manifest.webmanifest": "fd4b5a2619f295cdd9f93bffceb17b2fa37f8220815c017d04f3bb27405b96e5",
+    "styles.css": "e8be765581794cb99f0370d64f66fa2a5e4daa7c3b22a75876e01bc69318308c"
+  }
 }

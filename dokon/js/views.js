@@ -1,6 +1,6 @@
 'use strict';
 /* =====================================================================
-   views.js — karkas, kirish, bosh sahifa, sotuvlar, mijozlar, nasiya,
+   views.js — karkas, kirish, sotuvlar, mijozlar, nasiya,
    hodimlar, profil + umumiy oynalar (modal)
    ===================================================================== */
 const ACT = {}, CHG = {}, VIEWS = {}, MOUNT = {}, PATCH = {};
@@ -10,6 +10,7 @@ const NAV = [
   {id: 'sotuvlar', label: 'Sotuvlar tarixi', short: 'Tarix', icon: 'receipt', desc: 'Cheklar va qaytarish'},
   {id: 'pul', label: 'Kassa', short: 'Kassa', icon: 'wallet', desc: "Pul, kirim va xarajat"},
   {id: 'nasiya', label: 'Nasiya', short: 'Nasiya', icon: 'book', desc: 'Qarzlar va muddatlar'},
+  {id: 'sheriklar', label: 'Usluga va Zakatovka', short: 'Ustaxona', icon: 'swap', desc: 'Ularga mol berish, qarzi'},
   {id: 'mijozlar', label: 'Mijozlar', short: 'Mijozlar', icon: 'users', desc: "Mijozlar ro'yxati"},
   {id: 'ombor', label: 'Ombor', short: 'Ombor', icon: 'box', desc: "Mahsulot va qoldiq"},
   {id: 'kirim', label: 'Mahsulot kirimi', short: 'Kirim', icon: 'inc', desc: 'Yangi mol qabul qilish'},
@@ -36,6 +37,7 @@ const HINTS = {
   sotuvlar: "Barcha sotilgan cheklar. Chekni bosib: qayta chop etish, SMS yuborish yoki molni qaytarib olish mumkin.",
   ombor: "Har bir mahsulot va uning qoldig'i. Qoldiq tugasa mahsulot sotilmaydi. Yangi mol kelganda «Mahsulot kirimi»dan kiriting.",
   kirim: "Ta'minotchidan mol kelganda shu yerda kiriting: qoldiq o'zi ko'payadi, to'lanmagan qismi ta'minotchiga qarz bo'lib yoziladi.",
+  get sheriklar(){ return Sync.kind === 'paso' ? "Usluga va Zakatovka do'kondan nasiyaga oladi. O'z ilovasidan olsa bu yerga o'zi yoziladi va ekranda xabar chiqadi. Qo'lda berish uchun «Mol berish» tugmasini bosing." : '' },
   mijozlar: "Doimiy mijozlar. Mijozni bosib uning xaridlari, qarzi va to'lovlarini ko'rasiz.",
   yetkazib: "Ta'minotchilar — mol olib keladiganlar. Ularga qarzimiz so'm va dollarda alohida ko'rinadi.",
   hisobot: "Tanlangan davrda qancha sotildi, qancha foyda qoldi va pul qayerdan tushdi.",
@@ -49,7 +51,6 @@ const phColor = s => `hsl(${hue(s)} 42% 40%)`;
 /* ===================== kichik yordamchilar ===================== */
 const walkHTML = () => `<div class="walk" aria-hidden="true">${svgMark('w1')}${svgMark('w2')}</div>`;
 const splashHTML = (t = '') => `<div class="splash"><div class="splash-in">${logoSt('anim')}<div class="sub">DO'KON · KASSA</div>${t ? `<div class="small muted">${esc(t)}</div>` : ''}</div></div>`;
-const stitchBox = () => `<div class="stl" aria-hidden="true"><svg><rect width="100%" height="100%" rx="15"/></svg></div>`;
 const accOptions = (sel, keys = ACC_KEYS) => keys.map(k => `<option value="${k}" ${k === sel ? 'selected' : ''}>${ACC[k].label}</option>`).join('');
 const accChips = (name, sel, keys = ACC_KEYS) => `<div class="chips wrap" data-radio="${name}">${keys.map(k => `<button type="button" class="chip ${k === sel ? 'on' : ''}" data-v="${k}">${I[ACC[k].icon]}${ACC[k].short}</button>`).join('')}</div>`;
 const radioVal = (root, name) => $(`[data-radio="${name}"] [data-v].on`, root)?.dataset.v || '';
@@ -95,7 +96,7 @@ function receiptHTML(s, anim = false){
   const L = (a, b, cls = '') => `<div class="ln ${cls}"><span>${a}</span><span>${b}</span></div>`;
   const ret = derive().retSum.get(s.id) || 0;
   return `<div class="receipt ${anim ? 'anim' : ''}"><div class="c">${svgMark()}<div class="b">${esc(st.shop)}</div>${st.address ? `<div>${esc(st.address)}</div>` : ''}${st.phone ? `<div>${esc(st.phone)}</div>` : ''}${st.inn ? `<div>STIR: ${esc(st.inn)}</div>` : ''}</div><div class="hr"></div>
-  ${L('<b>Chek №' + s.no + '</b>', fmtDate(s.at) + ' ' + fmtTime(s.at))}${s.by ? L('Kassir', esc(empName(s.by))) : ''}${c ? L('Mijoz', esc(c.name)) : ''}<div class="hr"></div>
+  ${L('<b>Chek №' + noOf(s) + '</b>', fmtDate(s.at) + ' ' + fmtTime(s.at))}${s.by ? L('Kassir', esc(empName(s.by))) : ''}${c ? L('Mijoz', esc(c.name)) : ''}<div class="hr"></div>
   ${items.map(i => `<div>${esc(i.name)}</div>${L('&nbsp;&nbsp;' + esc(i.line), i.sum)}`).join('')}<div class="hr"></div>
   ${s.discount ? L('Summa', money(s.subtotal)) + L('Chegirma', '−' + money(s.discount)) : ''}${L('JAMI', money(s.total) + " so'm", 'big')}
   ${pays.map(([a, v]) => L(esc(a), v)).join('')}${s.change ? L('Qaytim', money(s.change)) : ''}${s.debt ? L('<b>Nasiya</b>', '<b>' + money(s.debt) + '</b>') : ''}${s.debt && s.due ? L('Muddat', fmtDate(keyToDate(s.due).getTime())) : ''}
@@ -103,20 +104,16 @@ function receiptHTML(s, anim = false){
   ${bal > 0 ? L('Umumiy qarz', money(bal)) : bal < 0 ? L('Avans', money(-bal)) : ''}
   <div class="hr"></div><div class="c">${esc(st.footer || '')}</div></div>`;
 }
-function printDoc(inner, w = +S().receiptW || 80){
-  let a = $('#print-area'); if (!a) { a = document.createElement('div'); a.id = 'print-area'; document.body.appendChild(a) }
-  a.innerHTML = inner; a.style.setProperty('--pw', w + 'mm'); a.classList.toggle('narrow', w < 70);
-  let ps = $('#page-style'); if (!ps) { ps = document.createElement('style'); ps.id = 'page-style'; document.head.appendChild(ps) }
-  ps.textContent = `@page{size:${w}mm auto;margin:0}`;
-  setTimeout(() => { try { window.print() } catch (e) { toast("Chop etib bo'lmadi: " + e.message, 'bad') } }, 60);
-}
+function printDoc(inner){ return Host.print(inner).catch(e => toast("Chop etib bo'lmadi: " + e.message, 'bad')) }
 const printSale = s => printDoc(receiptHTML(s));
 
 /* ===================== kirish: sozlash va PIN ===================== */
-const authShell = () => `<div class="auth"><div class="auth-card"><div class="auth-logo">${logoSt(state.splashShown ? '' : 'anim')}<div class="sub">DO'KON · KASSA</div></div><div id="auth-body"></div></div></div>`;
-const cloudWaitHTML = () => `<div class="loading"><div style="max-width:360px;padding:20px">${walkHTML()}<b>Server bilan bog'lanmoqda…</b>
-  <p class="help">${Store.cloudError ? esc(Store.cloudError) : (navigator.onLine ? "Birinchi ulanishda ma'lumotlar serverdan yuklab olinadi." : "Internet yo'q. Birinchi ulanish uchun internet kerak.")}</p>
-  <div class="row-gap" style="justify-content:center"><button class="btn sm" onclick="location.reload()">Qayta urinish</button>${EMBEDDED_FIREBASE_CONFIG ? '' : `<button class="btn sm ghost" data-act="fb-forget">Server sozlamasini o'chirish</button>`}</div></div></div>`;
+const authShell = () => `<div class="auth">${Host.win ? `<button class="icon-btn auth-x" data-act="win-exit" aria-label="Dasturdan chiqish">${I.power}</button>` : ''}<div class="auth-card"><div class="auth-logo">${logoSt(state.splashShown ? '' : 'anim')}<div class="sub">DO'KON · KASSA</div></div><div id="auth-body"></div></div></div>`;
+const cloudWaitHTML = () => `<div class="loading"><div style="max-width:360px;padding:20px">${walkHTML()}<b>${Sync.got ? `Yozuvlar yuklanmoqda: ${money(Sync.got)}` : "Server bilan bog'lanmoqda…"}</b>
+  <p class="help">${Sync.err ? esc(Sync.err) : navigator.onLine ? "Birinchi marta do'kon yozuvlari serverdan yuklab olinadi. Keyin internetsiz ham ochiladi." : "Internet yo'q. Birinchi ulanish uchun internet kerak."}</p>
+  <div class="row-gap" style="justify-content:center"><button class="btn sm" onclick="location.reload()">Qayta urinish</button><button class="btn sm ghost" data-act="srv-forget">Ulanishni bekor qilish</button></div></div></div>`;
+const memOffHTML = () => `<div class="loading"><div style="max-width:420px;padding:20px">${I.alert}<br><b>Ma'lumotlar bazasi ochilmadi</b><p class="help">Yozuvlaringiz o'chmagan — brauzer ularni ocholmadi. Dasturni yopib qayta oching. Takrorlansa kompyuterni qayta yoqing va diskda bo'sh joy borligini tekshiring.</p>
+  <div class="row-gap" style="justify-content:center"><button class="btn pri" onclick="location.reload()">Qayta urinish</button><button class="btn sm ghost" data-act="mem-ok">Saqlamasdan ochish</button></div></div></div>`;
 function setupHTML(){
   return `<form id="setup" autocomplete="off">
     <h2>Do'konni sozlash</h2>
@@ -128,7 +125,9 @@ function setupHTML(){
       <label class="fld"><span>PIN takror</span><input class="inp" name="pin2" inputmode="numeric" maxlength="4" pattern="\\d{4}" required type="password"></label></div>
       <label class="fld"><span>Dollar kursi (1$ = so'm)</span><input class="inp num" name="rate" inputmode="decimal" value="${DEFAULT_SETTINGS.rate}"></label>
       <button class="btn pri lg block" style="margin-top:8px">${I.sparkle} Boshlash</button>
-      ${EMBEDDED_FIREBASE_CONFIG ? '' : `<button type="button" class="btn ghost block" data-act="fb-connect">${I.cloud} Mavjud serverga ulanish (Firebase)</button>`}
+      ${Keys.soft ? '' : `<button type="button" class="btn ghost block hide-phone" data-act="kbd">Klaviatura ulanmagan: ekran klaviaturasini yoqish</button>`}
+      <button type="button" class="btn ghost block" data-act="setup-file">${I.up} Eski yozuvlarni zaxira faylidan ko'chirish</button>
+      <button type="button" class="btn ghost block" data-act="srv-connect">${I.cloud} Do'kon boshqa qurilmada bor: serverga ulash</button>
     </div></form>`;
 }
 function bindSetup(){
@@ -151,7 +150,7 @@ function loginHTML(){
   const emps = employees(), sel = state.loginEmp && Store.get('dk_employees', state.loginEmp);
   if (!sel) return `<h2 style="text-align:center">Xush kelibsiz</h2><p class="help" style="text-align:center;margin:4px 0 0">${esc(S().shop)} do'koni · ismingizni tanlang</p>
     <div class="emp-list">${emps.map(e => `<button class="emp-btn" data-act="login-pick" data-id="${e.id}"><div class="av">${esc(initials(e.name))}</div><div style="flex:1;min-width:0"><div class="row-t">${esc(e.name)}</div><div class="small muted">${esc(roleName(e.role))}</div></div>${I.right}</button>`).join('')}</div>
-    <div style="margin-top:14px;text-align:center"><span class="small muted">${I.shield} PIN-kodlar shifrlangan · ${Store.mode === 'cloud' ? 'server ulangan' : 'lokal rejim'} · v${APP_VERSION}</span></div>`;
+    <div style="margin-top:14px;text-align:center"><span class="small muted">${I.shield} PIN-kodlar shifrlangan · ${Sync.on ? 'server ulangan' : 'shu qurilmada'} · v${APP_VERSION}</span></div>${Lock.on && modals.length ? `<p class="help warnc" style="text-align:center;margin-top:10px">${I.info} ${esc(empName(Lock.id))}da tugallanmagan oyna ochiq. Boshqa hodim kirsa u yopiladi.</p>` : ''}`;
   const left = Sec.lockLeft(sel.id), relock = state.relock === sel.id;
   return `<div style="text-align:center">
     <button class="btn ghost sm" data-act="login-back" style="float:left">${I.left} Orqaga</button><div style="clear:both"></div>
@@ -168,9 +167,9 @@ async function pinKey(k){
   state.pin += k; haptic(5); render();
   if (state.pin.length < 4) return;
   _pinBusy = true; const e = Store.get('dk_employees', id); let ok = false;
-  try { ok = await Sec.check(e, state.pin) } finally { _pinBusy = false }
+  try { await Scan.calm(); if (state.pin.length < 4) return; ok = await Sec.check(e, state.pin) } finally { _pinBusy = false }
   if (ok) {
-    Sec.ok(id); const back = state.relock === e.id; Session.set(e.id); state.pin = ''; state.loginEmp = null; state.relock = null; state.screen = ''; Idle.touch();
+    Sec.ok(id); const back = state.relock === e.id; Session.set(e.id); state.pin = ''; state.loginEmp = null; state.relock = null; if (Lock.on) Lock.open(e); else state.screen = ''; Idle.touch(); Idle.save();
     if (!back) state.view = e.role === 'omborchi' ? 'ombor' : e.role === 'kassir' ? 'kassa' : 'bosh';
     try { navigator.storage?.persist?.() } catch {}
     logEv('kirish', `${e.name} tizimga kirdi`); if (!back) toast(`Xush kelibsiz, ${e.name}!`, 'good'); render();
@@ -189,7 +188,8 @@ function confirmPin(text, {sub = '', admin = false} = {}){
       <div class="pad">${[1, 2, 3, 4, 5, 6, 7, 8, 9].map(n => `<button data-x="k" data-k="${n}">${n}</button>`).join('')}<button data-x="no" style="font-size:15px">Bekor</button><button data-x="k" data-k="0">0</button><button data-x="del">⌫</button></div></div>`, {cls: 'sm', onMount: (el, mm) => {
       const paint = () => $$('#cp-dots i', el).forEach((d, i) => d.classList.toggle('f', i < pin.length));
       const tryPin = async () => {
-        busy = true; const cands = needAdmin ? employees().filter(e => e.role === 'admin') : [u]; let okE = null;
+        busy = true; await Scan.calm(); if (pin.length < 4) { busy = false; return }
+        const cands = needAdmin ? employees().filter(e => e.role === 'admin') : [u]; let okE = null;
         for (const e of cands) if (await Sec.check(e, pin)) { okE = e; break }
         busy = false;
         if (okE) { done = true; closeModal(mm); if (needAdmin) logEv('ruxsat', `${okE.name} ruxsat berdi: ${text}`); res(true); return }
@@ -200,6 +200,8 @@ function confirmPin(text, {sub = '', admin = false} = {}){
       const key = k => { if (busy || pin.length >= 4) return; pin += k; haptic(5); paint(); if (pin.length === 4) tryPin() };
       el.addEventListener('click', e => { const b = e.target.closest('[data-x]'); if (!b) return; e.stopPropagation(); if (b.dataset.x === 'k') key(b.dataset.k); if (b.dataset.x === 'del') { pin = pin.slice(0, -1); paint() } if (b.dataset.x === 'no') closeModal(mm) });
       mm.onKey = e => { if (/^[0-9]$/.test(e.key)) key(e.key); else if (e.key === 'Backspace') { pin = pin.slice(0, -1); paint() } };
+      mm.snap = () => { const v = pin; return () => { pin = v; paint() } };
+      mm.onScan = () => beep(220, 120);
       mm.onClose = () => { if (!done) res(false) };
     }});
   });
@@ -211,14 +213,14 @@ function shellHTML(){
   return `<div class="shell">
   <aside class="rail"><button class="brand" data-nav="${nav[0].id}" title="${esc(S().shop)}">${svgMark()}</button>
     ${nav.map(n => `<button class="nav-btn ${n.id === 'kassa' ? 'sell' : ''}" data-nav="${n.id}">${I[n.icon]}<span>${n.short}</span><b class="badge hide" data-badge="${n.id}"></b></button>`).join('')}
-    <div class="foot"><button class="icon-btn" data-act="theme" title="Mavzu">${I.sun}</button><button class="icon-btn" data-act="lock" title="Qulflash">${I.lock}</button><button class="av" data-act="me" title="${esc(u.name)}">${esc(initials(u.name))}</button></div>
+    <div class="foot"><button class="icon-btn" data-act="theme" title="Mavzu">${I.sun}</button><button class="icon-btn" data-act="lock" title="Qulflash">${I.lock}</button>${Host.win ? `<button class="icon-btn" data-act="win-exit" title="Dasturdan chiqish">${I.power}</button>` : ''}<button class="av" data-act="me" title="${esc(u.name)}">${esc(initials(u.name))}</button></div>
   </aside>
   <div class="main">
     <header class="top"><span class="m-brand" aria-hidden="true">${svgMark()}</span><h1 id="v-title"></h1><span class="spacer"></span>
       <button class="rate-chip" data-act="rate" title="Dollar kursi">${I.dollar}<span id="rate-v"></span></button><span id="sync"></span>
       <button class="icon-btn m-only" data-act="lock" aria-label="Qulflash">${I.lock}</button>
       ${Session.can('kassa') ? `<button class="btn pri d-only" data-nav="kassa" id="top-sell">${I.cart} Sotish</button>` : ''}</header>
-    <div id="banner"></div>
+    <div id="banner"></div><div id="kp-note"></div>
     <section class="view" id="view"></section>
   </div>
   <nav class="bottom">${bot.map(id => { const n = NAV.find(x => x.id === id); return id === 'kassa' ? `<button class="fab" data-nav="kassa" aria-label="Sotuv"><span class="fab-in">${I.cart}</span><span>Sotuv</span></button>` : `<button data-nav="${id}">${I[n.icon]}<span>${n.short}</span><b class="badge hide" data-badge="${id}"></b></button>` }).join('')}${more ? `<button data-act="menu">${I.grid}<span>Yana</span><b class="badge hide" data-badge="menu"></b></button>` : ''}</nav>
@@ -226,13 +228,13 @@ function shellHTML(){
   </div>`;
 }
 function syncBadge(){
-  if (Store.mode === 'cloud') {
-    if (Store.cloudError) return `<button class="sync err" data-act="sync-info">${I.cloudOff}<span class="d-only">Server xatosi</span></button>`;
-    if (!navigator.onLine) return `<button class="sync wait" data-act="sync-info">${I.cloudOff}<span class="d-only">Offline</span></button>`;
-    if (Store.pending.size || Store.synced.size < COLS.length) return `<button class="sync wait" data-act="sync-info">${I.cloud}<span class="d-only">Yuborilmoqda…</span></button>`;
-    return `<button class="sync ok" data-act="sync-info">${I.check}<span class="d-only">Serverda</span></button>`;
-  }
-  return `<button class="sync ${Store.fallback ? 'err' : ''}" data-act="sync-info" title="Ma'lumotlar shu qurilmada">${I.db}<span class="d-only">${Store.fallback ? 'Server ulanmadi' : 'Lokal'}</span></button>`;
+  const b = (cls, ic, t, tip = '') => `<button class="sync ${cls}" data-act="sync-info" title="${esc(tip)}">${I[ic]}<span class="d-only">${t}</span></button>`;
+  if (Store.lost) return b('err', 'alert', 'Saqlanmayapti');
+  if (!Sync.on) return b('', 'db', 'Lokal', "Ma'lumotlar shu qurilmada");
+  if (Sync.err) return b('err', 'cloudOff', 'Server xatosi', Sync.err);
+  if (!navigator.onLine) return b('wait', 'cloudOff', "Internet yo'q", 'Yozuvlar qurilmada saqlanmoqda');
+  if (Sync.wait || !Sync.full) return b('wait', 'cloud', 'Yuborilmoqda…');
+  return b('ok', 'check', 'Serverda');
 }
 function badges(){
   const D = derive(), b = {};
@@ -242,73 +244,28 @@ function badges(){
   return b;
 }
 function renderChrome(){
+  if (!Session.user) return;
   $$('[data-nav]').forEach(b => b.classList.toggle('on', b.dataset.nav === state.view));
-  const t = $('#v-title'); if (t) t.textContent = TITLES[state.view] || '';
+  const t = $('#v-title'); if (t) { t.textContent = TITLES[state.view] || ''; t.classList.toggle('long', t.textContent.length > 15) }
   const rv = $('#rate-v'); if (rv) rv.textContent = money(S().rate);
   const s = $('#sync'), sb = syncBadge(); if (s && s._h !== sb) { s.innerHTML = sb; s._h = sb }
-  const ts = $('#top-sell'); if (ts) ts.classList.toggle('hide', state.view === 'kassa');
+  const ts = $('#top-sell'); if (ts) ts.classList.toggle('hide', state.view === 'kassa' || state.view === 'bosh');
   const bd = badges(); $$('[data-badge]').forEach(e => { const n = bd[e.dataset.badge] || 0; e.textContent = n > 99 ? '99+' : n; e.classList.toggle('hide', !n) });
+  const sc = $('#srv-card'), sh = sc && srvCardHTML(); if (sc && sc._h !== sh) { sc.innerHTML = sh; sc._h = sh }
   const b = $('#banner'); if (!b) return;
   let html = '';
-  if (typeof Upd !== 'undefined' && Upd.available) html = `<div class="banner gold">${I.sparkle}<div style="flex:1"><b>Yangi versiya ${esc(Upd.info.version)}</b> tayyor${Upd.info.notes?.length ? ': ' + esc(Upd.info.notes.slice(0, 2).join('; ')) : ''}</div><button class="btn sm pri" data-act="upd-apply">${I.refresh} Yangilash</button></div>`;
-  else if (Store.fallback) html = `<div class="banner bad">${I.cloudOff}<div><b>Serverga ulanib bo'lmadi:</b> ${esc(Store.cloudError || '')}. Ma'lumotlar vaqtincha shu qurilmada saqlanmoqda, internet qaytgach sahifani yangilang.</div></div>`;
-  else if (Store.mode === 'cloud' && Store.cloudError) html = `<div class="banner bad">${I.cloudOff}<div>${esc(Store.cloudError)}</div></div>`;
-  else if (Store.mode === 'local' && Session.isAdmin() && LS.get('hide_local') !== '1' && state.view !== 'kassa') html = `<div class="banner info">${I.db}<div style="flex:1">Hozir ma'lumotlar <b>faqat shu qurilmada</b> saqlanmoqda. Bir nechta qurilmada ishlash uchun <a href="#" data-nav="sozlamalar">Sozlamalar → Server</a> bo'limida serverni ulang.</div><button class="icon-btn" data-act="hide-local" aria-label="Yopish">${I.x}</button></div>`;
+  if (Store.lost) html = `<div class="banner bad">${I.alert}<div style="flex:1"><b>Yozuvlar saqlanmayapti:</b> ${esc(Store.lost)}. Dasturni yopmang, avval zaxira faylini yuklab oling.</div><button class="btn sm" data-act="bk-download">${I.down} Zaxira</button></div>`;
+  else if (Upd.old) html = `<div class="banner gold">${I.sparkle}<div style="flex:1"><b>Yangi versiya ${esc(Upd.info.version)}</b> chiqdi. Uni olish uchun dasturni qayta o'rnating — yozuvlar joyida qoladi.</div>${Upd.shellUrl ? `<button class="btn sm pri" data-act="upd-shell">${I.down} Yuklab olish</button>` : ''}</div>`;
+  else if (Upd.available) html = `<div class="banner gold">${I.sparkle}<div style="flex:1"><b>Yangi versiya ${esc(Upd.info.version)}</b> tayyor${Upd.info.notes?.length ? ': ' + esc(Upd.info.notes.slice(0, 2).join('; ')) : ''}</div><button class="btn sm pri" data-act="upd-apply">${I.refresh} Yangilash</button></div>`;
+  else if (Sync.err) html = `<div class="banner bad">${I.cloudOff}<div><b>Serverga ulanib bo'lmadi:</b> ${esc(Sync.err)}. Yozuvlar shu qurilmada saqlanmoqda.</div></div>`;
+  else if (!Sync.on && Session.isAdmin() && LS.get('hide_local') !== '1' && state.view !== 'kassa') html = `<div class="banner info">${I.db}<div style="flex:1">Hozir ma'lumotlar <b>faqat shu qurilmada</b> saqlanmoqda. Bir nechta qurilmada ishlash uchun <a href="#" data-nav="sozlamalar">Sozlamalar → Server</a> bo'limida serverni ulang.</div><button class="icon-btn" data-act="hide-local" aria-label="Yopish">${I.x}</button></div>`;
   if (b._h !== html) { b.innerHTML = html; b._h = html }
+  const kn = $('#kp-note'), kh = Koprik.noteHTML(); if (kn && kn._h !== kh) { kn.innerHTML = kh; kn._h = kh }
 }
 
-/* ===================== BOSH SAHIFA ===================== */
-function todayMix(tk){
-  // bugungi sotuvlar qanday to'landi: naqd (qaytim ayirilgan), karta/click/payme, dollar, nasiya
-  const D = derive(), m = {naqd: 0, plastik: 0, usd: 0, nasiya: 0, avans: 0};
-  for (const s of D.byDay.sales.get(tk) || []) { for (const p of s.pays || []) { if (p.acc === 'naqd') m.naqd += +p.uzs || 0; else if (p.acc === 'usd') m.usd += +p.uzs || 0; else if (p.acc === 'avans') m.avans += +p.uzs || 0; else m.plastik += +p.uzs || 0 } m.naqd -= +s.change || 0; m.nasiya += +s.debt || 0 }
-  return m;
-}
 function quickTile(icon, label, sub, attrs, cls = ''){ return `<button class="qa ${cls}" ${attrs}><span class="qa-ic">${I[icon]}</span><span class="qa-t">${label}</span><span class="qa-s">${sub}</span></button>` }
-VIEWS.bosh = () => {
-  const u = Session.user, tk = todayKey(), r = dayStats(tk), D = derive(), see = Session.seeCost(), st = S(), isStock = u.role === 'omborchi';
-  const h = new Date().getHours(), greet = h < 5 ? 'Xayrli tun' : h < 11 ? 'Xayrli tong' : h < 17 ? 'Xayrli kun' : 'Xayrli kech';
-  const dbt = debtors(), totalDebt = dbt.reduce((a, x) => a + x.debt, 0), od = dbt.filter(x => x.dueIn != null && x.dueIn < 0), soon = dbt.filter(x => x.dueIn != null && x.dueIn >= 0 && x.dueIn <= 3);
-  const days = Array.from({length: 14}, (_, i) => addDays(tk, i - 13));
-  // birinchi qadamlar (yangi do'kon uchun)
-  const steps = [[D.prods.length > 0, "Mahsulotlarni qo'shing", "nomi, narxi, o'lchov birligi va qoldig'i", 'data-act="prod-new"'], [D.cash.some(c => c.type === 'kirim') || D.sales.length > 3, "Kassadagi pulni kiriting", "ish boshida kassada qancha pul bor", 'data-act="cash-op" data-k="kirim"'], [D.sales.length > 0, 'Birinchi sotuvni qiling', "«Sotuv» tugmasini bosing", 'data-nav="kassa"']];
-  const showSteps = Session.isAdmin() && steps.some(s => !s[0]) && !LS.get('steps_x');
-  const stepsHTML = showSteps ? `<div class="card steps"><div class="card-h"><h3>${I.sparkle} Boshlash uchun 3 qadam</h3><span class="pill gold">${steps.filter(s => s[0]).length}/3</span><button class="icon-btn" data-act="steps-x" aria-label="Yopish">${I.x}</button></div>${steps.map(([ok, t, s, a], i) => `<button class="step ${ok ? 'done' : ''}" ${ok ? 'disabled' : a}><span class="step-n">${ok ? I.check : i + 1}</span><span style="flex:1;text-align:left"><b>${t}</b><span class="small muted" style="display:block">${s}</span></span>${ok ? '' : I.right}</button>`).join('')}</div>` : '';
-  if (isStock) {
-    const inv = inventoryValue();
-    return `<div class="hero">${stitchBox()}${svgMark('wm')}<div style="position:relative"><div class="muted small">${longDay(tk)}</div><h2 style="margin-top:2px">${greet}, ${esc(u.name.split(' ')[0])}!</h2><p class="muted" style="margin:8px 0 0">Omborda ${D.prods.filter(p => p.active !== false).length} xil mahsulot · ${D.low.length} tasi kam qolgan</p></div></div>
-    <div class="qa-grid">${quickTile('inc', 'Mol kirimi', "ta'minotchidan", 'data-act="purchase-new"', 'gold')}${quickTile('plus', "Mahsulot qo'shish", 'yangi tovar', 'data-act="prod-new"')}${quickTile('alert', 'Kam qolganlar', D.low.length + ' ta', 'data-act="go" data-k="ombor-low"')}${quickTile('truck', "Ta'minotchilar", 'qarzlarimiz', 'data-nav="yetkazib"')}</div>
-    <div class="stats" style="margin-top:14px"><div class="stat"><div class="k">${I.layers}Ombor qiymati</div><div class="v">${money(inv.cost)}</div><div class="s">tannarxda, so'm</div></div><div class="stat"><div class="k">${I.tag}Sotuv narxida</div><div class="v">${money(inv.sale)}</div><div class="s">so'm</div></div></div>
-    ${lowCardHTML(D)}`;
-  }
-  const mix = todayMix(tk);
-  const mixLine = [[mix.naqd, 'Naqd'], [mix.plastik, 'Karta/Click/Payme'], [mix.usd, 'Dollar'], [mix.avans, 'Avansdan'], [mix.nasiya, 'Nasiyaga']].filter(x => x[0]).map(([v, l]) => `<span><i class="mx-dot ${l === 'Nasiyaga' ? 'n' : ''}"></i>${l}: <b>${money(v)}</b></span>`).join('');
-  const hero = `<div class="hero">${stitchBox()}${svgMark('wm')}<div style="position:relative">
-    <div class="muted small">${longDay(tk)} · ${greet}, ${esc(u.name.split(' ')[0])}!</div>
-    <div style="margin:12px 0 0" class="muted small">Bugun sotildi</div>
-    <div class="hero-v num">${tw('h-sales', r.sales, 'money')} <small>so'm</small></div>
-    <div class="muted small">${r.receipts} ta chek${r.ret ? ` · qaytarildi ${money(r.ret)}` : ''}${see && r.receipts ? ` · foyda <b style="color:var(--gold-hi)">${money(r.profit)}</b>` : ''}</div>
-    ${mixLine ? `<div class="mix">${mixLine}</div>` : ''}</div></div>`;
-  const qa = `<div class="qa-grid">${Session.can('kassa') ? quickTile('cart', 'Sotish', 'yangi sotuv', 'data-nav="kassa"', 'gold') : ''}${Session.can('nasiya') ? quickTile('book', "Qarz to'lovi", 'mijoz pul berdi', 'data-act="debt-pick"') : ''}${Session.isAdmin() ? quickTile('outc', 'Xarajat', 'ijara, oylik…', 'data-act="cash-op" data-k="chiqim"') : quickTile('users', 'Mijoz qo\'shish', 'yangi mijoz', 'data-act="client-new"')}${Session.can('kirim') ? quickTile('inc', 'Mol kirimi', "ta'minotchidan", 'data-act="purchase-new"') : quickTile('receipt', 'Cheklar', 'bugungi sotuvlar', 'data-nav="sotuvlar"')}</div>`;
-  // diqqat talab qiladiganlar
-  const alerts = [
-    ...od.slice(0, 4).map(x => `<button class="alert bad" data-act="client-open" data-id="${x.c.id}">${I.alert}<span><b>${esc(x.c.name)}</b> — ${money(x.debt)} so'm<small>${dueInfo(x.due).txt} (muddat ${fmtDate(keyToDate(x.due).getTime())})</small></span>${I.right}</button>`),
-    ...soon.slice(0, 3).map(x => `<button class="alert warn" data-act="client-open" data-id="${x.c.id}">${I.cal}<span><b>${esc(x.c.name)}</b> — ${money(x.debt)} so'm<small>to'lash kuni: ${dueInfo(x.due).txt}</small></span>${I.right}</button>`),
-    D.low.length && Session.can('ombor') ? `<button class="alert warn" data-act="go" data-k="ombor-low">${I.box}<span><b>${D.low.length} ta mahsulot kam qoldi</b><small>${D.low.slice(0, 3).map(p => esc(p.name)).join(', ')}</small></span>${I.right}</button>` : '',
-  ].filter(Boolean);
-  const more = od.length + soon.length > 7 ? `<button class="btn sm ghost" data-nav="nasiya">Barcha qarzlar ${I.right}</button>` : '';
-  const alertCard = `<div class="card"><div class="card-h"><h3>Diqqat</h3>${more}</div>${alerts.length ? `<div class="alerts">${alerts.join('')}</div>` : `<div class="all-ok">${I.check} Hammasi joyida: muddati o'tgan qarz va kam qolgan mahsulot yo'q</div>`}</div>`;
-  const stats = `<div class="stats three">
-    ${Session.can('pul') ? `<button class="stat" data-nav="pul"><div class="k">${I.cash}Kassada naqd</div><div class="v ${derive().kb.naqd < 0 ? 'bad' : ''}">${tw('s3', D.kb.naqd, 'money')}</div><div class="s">so'm${D.kb.usd ? ' · + ' + usd(D.kb.usd) : ''}</div></button>` : ''}
-    <button class="stat" data-nav="nasiya"><div class="k">${I.book}Mijozlar qarzi</div><div class="v">${tw('s4', totalDebt, 'money')}</div><div class="s">${dbt.length} kishi${od.length ? ` · <b class="bad">${od.length} ta muddati o'tgan</b>` : ''}</div></button>
-    ${see ? `<button class="stat" data-nav="hisobot"><div class="k">${I.sparkle}Bugungi foyda</div><div class="v good">${tw('s2', r.profit, 'money')}</div><div class="s">${r.cogs > 0 ? `ustama ${String(Math.round(r.profit / r.cogs * 1000) / 10).replace('.', ',')}%` : "so'm"}</div></button>` : ''}</div>`;
-  const chart = `<div class="card"><div class="card-h"><h3>So'nggi 14 kun savdosi</h3><span class="muted small">${som(days.reduce((a, d) => a + dayStats(d).sales, 0))}</span></div>${barsHTML(days, days.map(d => dayStats(d).sales), som, Session.can('hisobot') ? 'rep-day' : '')}</div>`;
-  const recent = D.sales.slice(0, 5);
-  const recentCard = `<div class="card"><div class="card-h"><h3>Oxirgi sotuvlar</h3><button class="btn sm ghost" data-nav="sotuvlar">Hammasi ${I.right}</button></div>${recent.length ? `<div class="list">${recent.map(saleRow).join('')}</div>` : empty('receipt', "Hali sotuv yo'q", Session.can('kassa') ? `<button class="btn pri" style="margin-top:10px" data-nav="kassa">${I.cart} Birinchi sotuv</button>` : '')}</div>`;
-  return `${stepsHTML}${hero}${qa}${stats}<div class="cols"><div>${alertCard}${chart}</div><div>${recentCard}</div></div>`;
-};
 function lowCardHTML(D){
-  return `<div class="card" style="margin-top:14px"><div class="card-h"><h3>Kam qolgan mahsulotlar</h3>${D.low.length ? `<span class="pill bad">${D.low.length}</span>` : ''}<button class="btn sm ghost" data-act="go" data-k="ombor-low">Hammasi ${I.right}</button></div>
+  return `<div class="card"><div class="card-h"><h3>Kam qolgan mahsulotlar</h3>${D.low.length ? `<span class="pill bad">${D.low.length}</span>` : ''}<button class="btn sm ghost" data-act="go" data-k="ombor-low">Hammasi ${I.right}</button></div>
     ${D.low.length ? `<div class="list">${D.low.slice(0, 8).map(p => `<div class="row" data-act="prod-open" data-id="${p.id}"><div class="av" style="background:${phColor(p.name)};color:#fff">${esc(initials(p.name))}</div><div class="row-main"><div class="row-t">${esc(p.name)}</div><div class="row-s">kamida ${fmtQty(minOf(p))} ${esc(unitName(p.unit))} bo'lishi kerak</div></div><div class="row-end"><span class="row-sum bad">${fmtQty(D.stockOf(p.id))} ${esc(unitName(p.unit))}</span></div></div>`).join('')}</div>
     ${canStock() ? `<button class="btn block" style="margin-top:10px" data-act="purchase-low">${I.inc} Kam qolganlarni kirim qilish</button>` : ''}` : `<div class="all-ok">${I.check} Hamma mahsulot yetarli</div>`}</div>`;
 }
@@ -326,14 +283,14 @@ function saleRow(s){
   const st = saleState(s), c = s.clientId && Store.get('dk_clients', s.clientId);
   const pills = (s.debt > 0 ? `<span class="pill warn">Nasiya ${money(s.debt)}</span>` : '') + (st === 'qaytarilgan' ? `<span class="pill bad">Qaytarilgan</span>` : st === 'qisman' ? `<span class="pill bad">Qisman qaytarilgan</span>` : '');
   const accs = [...new Set((s.pays || []).map(p => accName(p.acc)))].join(' + ') || (s.debt ? 'Nasiya' : '—');
-  return `<div class="row" data-act="sale-open" data-id="${s.id}"><div class="av" style="font-size:12px">№${s.no}</div><div class="row-main"><div class="row-t">${c ? esc(c.name) : '<span class="muted">Mijozsiz</span>'} ${notifyIcon(s)}</div><div class="row-s">${dayKey(s.at) === todayKey() ? fmtTime(s.at) : fmtDT(s.at)} · ${s.items.length === 1 ? fmtQty(s.items[0].qty) + ' ' + esc(unitName(s.items[0].unit)) : s.items.length + ' xil'} · ${esc(accs)}${s.by && Session.isAdmin() ? ' · ' + esc(empName(s.by)) : ''}</div></div><div class="row-end"><span class="row-sum">${money(s.total)}</span>${pills}</div></div>`;
+  return `<div class="row" data-act="sale-open" data-id="${s.id}"><div class="av" style="font-size:12px">№${noOf(s)}</div><div class="row-main"><div class="row-t">${c ? esc(c.name) : '<span class="muted">Mijozsiz</span>'} ${notifyIcon(s)}</div><div class="row-s">${dayKey(s.at) === todayKey() ? fmtTime(s.at) : fmtDT(s.at)} · ${s.items.length === 1 ? fmtQty(s.items[0].qty) + ' ' + esc(unitName(s.items[0].unit)) : s.items.length + ' xil'} · ${esc(accs)}${s.by && Session.isAdmin() ? ' · ' + esc(empName(s.by)) : ''}</div></div><div class="row-end"><span class="row-sum">${money(s.total)}</span>${pills}</div></div>`;
 }
 function retRow(r){
   return `<div class="row" data-act="sale-open" data-id="${r.saleId}"><div class="av" style="background:var(--bad-s);color:var(--bad)">${I.ret}</div><div class="row-main"><div class="row-t">Qaytarish · chek №${r.saleNo}${r.clientId ? ' · ' + esc(clientName(r.clientId)) : ''}</div><div class="row-s">${fmtDT(r.at)} · ${r.items.map(i => esc(i.name) + ' ' + fmtQty(i.qty)).join(', ')}</div></div><div class="row-end"><span class="row-sum bad">−${money(r.total)}</span>${r.debtReduce ? `<span class="pill">qarzdan ${money(r.debtReduce)}</span>` : ''}</div></div>`;
 }
 function saleMatch(s, q){
   if (!q) return true;
-  if (/^№?\d+$/.test(q)) return String(s.no) === q.replace('№', '');
+  if (/^№?\d+(\/\d+)?$/.test(q)) return [String(s.no), noOf(s)].includes(q.replace('№', ''));
   const c = s.clientId && Store.get('dk_clients', s.clientId);
   if (c && (norm(c.name).includes(q) || (digits(q).length >= 3 && digits(c.phone).includes(digits(q))))) return true;
   return s.items.some(it => norm(it.name).includes(q));
@@ -368,17 +325,17 @@ function saleDetailHTML(id){
   const D = derive(), rq = D.retQty.get(s.id) || {}, c = Store.get('dk_clients', s.clientId), see = Session.seeCost();
   const rets = D.rets.filter(r => r.saleId === s.id), canRet = returnable(s).some(r => r.max > 0) && Session.can('kassa');
   const cost = s.items.reduce((a, it) => a + Math.round(it.qty * (+it.cost || 0)), 0), profit = s.total - cost;
-  const sm = s.sms, smTxt = !c ? '' : !sm ? '' : sm.status === 'sent' ? `<span class="pill good">${I.msg} SMS yuborildi ${fmtTime(sm.at)}</span>` : sm.status === 'pending' ? `<span class="pill info">${I.clock} SMS yuborilmoqda…</span>` : sm.status === 'failed' ? `<span class="pill bad">SMS ketmadi: ${esc(sm.error || '')}</span>` : sm.status === 'nophone' ? `<span class="pill">Mijozning telefoni yo'q</span>` : '';
+  const smTxt = c ? smsPill(s.sms) : '';
   const n = s.notify, nTxt = !s.clientId ? '' : !n ? '' : n.status === 'sent' ? `<span class="pill good">${I.send} Telegramga yuborildi ${fmtTime(n.at)}</span>` : n.status === 'pending' ? `<span class="pill info">${I.clock} Yuborilmoqda…</span>` : n.status === 'failed' ? `<span class="pill bad">Yuborilmadi: ${esc(n.error || '')}</span>` : `<span class="pill">Mijoz Telegramga ulanmagan</span>`;
-  return `<div class="mh"><h2>Chek №${s.no}</h2><span class="muted small">${fmtDate(s.at)} ${fmtTime(s.at)}</span><button class="icon-btn" data-act="close" aria-label="Yopish">${I.x}</button></div>
+  return `<div class="mh"><h2>Chek №${noOf(s)}</h2><span class="muted small">${fmtDate(s.at)} ${fmtTime(s.at)}</span><button class="icon-btn" data-act="close" aria-label="Yopish">${I.x}</button></div>
   <div class="mb"><div class="split"><div class="receipt-wrap">${receiptHTML(s)}</div><div>
-    <dl class="kv"><dt>Mijoz</dt><dd>${c ? `<a href="#" data-act="client-open" data-id="${c.id}">${esc(c.name)}</a>` : '—'}</dd><dt>Kassir</dt><dd>${esc(empName(s.by) || '—')}</dd>
+    <dl class="kv"><dt>Mijoz</dt><dd>${c ? `<a href="#" data-act="client-open" data-id="${c.id}">${esc(c.name)}</a>` : '—'}</dd>${s.req ? `<dt>Kim oldi</dt><dd>${esc(s.who || '—')} <span class="muted">(ilovadan)</span></dd>${s.ref?.no ? `<dt>Buyurtma</dt><dd>№${esc(s.ref.no)}</dd>` : ''}` : `<dt>Kassir</dt><dd>${esc(empName(s.by) || '—')}</dd>`}
       <dt>Jami</dt><dd>${som(s.total)}</dd>${s.discount ? `<dt>Chegirma</dt><dd>${som(s.discount)}</dd>` : ''}<dt>To'landi</dt><dd>${som(s.paid)}</dd>${s.change ? `<dt>Qaytim</dt><dd>${som(s.change)}</dd>` : ''}${s.debt ? `<dt>Nasiya</dt><dd class="warnc">${som(s.debt)}${s.due ? ' · ' + fmtDate(keyToDate(s.due).getTime()) : ''}</dd>` : ''}
       ${see ? `<dt>Tannarx</dt><dd>${som(cost)}</dd><dt>Foyda</dt><dd class="${profit >= 0 ? 'good' : 'bad'}">${som(profit)}</dd>` : ''}${s.note ? `<dt>Izoh</dt><dd>${esc(s.note)}</dd>` : ''}</dl>
     ${smTxt || nTxt ? `<div class="row-gap" style="margin-top:10px">${smTxt}${nTxt}</div>` : ''}
     ${Object.keys(rq).length ? `<div class="sec"><div class="sec-h"><h3>Qaytarishlar</h3></div><div class="list">${rets.map(retRow).join('')}</div></div>` : ''}
   </div></div></div>
-  <div class="mf"><button class="btn" data-act="sale-print" data-id="${s.id}">${I.printer} Chop etish</button>${c?.phone ? (Sms.auto() ? `<button class="btn" data-act="sale-sms" data-id="${s.id}">${I.msg} SMS</button>` : `<a class="btn" href="${smsHref(c.phone, smsSaleText(s))}">${I.msg} SMS</a>`) : ''}${c?.tgChatId ? `<button class="btn" data-act="sale-tg" data-id="${s.id}">${I.send} Telegram</button>` : ''}${canRet ? `<button class="btn" data-act="sale-return" data-id="${s.id}">${I.ret} Qaytarish</button>` : ''}${Session.isAdmin() ? `<button class="btn danger" data-act="sale-del" data-id="${s.id}">${I.trash}</button>` : ''}</div>`;
+  <div class="mf"><button class="btn" data-act="sale-print" data-id="${s.id}">${I.printer} Chop etish</button>${c?.phone && !partyOf(c.id) ? (Sms.can() ? `<button class="btn" data-act="sale-sms" data-id="${s.id}">${I.msg} SMS</button>` : `<a class="btn" href="${smsHref(c.phone, smsSaleText(s))}">${I.msg} SMS</a>`) : ''}${c?.tgChatId ? `<button class="btn" data-act="sale-tg" data-id="${s.id}">${I.send} Telegram</button>` : ''}${canRet ? `<button class="btn" data-act="sale-return" data-id="${s.id}">${I.ret} Qaytarish</button>` : ''}${Session.isAdmin() ? `<button class="btn danger" data-act="sale-del" data-id="${s.id}">${I.trash}</button>` : ''}</div>`;
 }
 function openReturn(sale){
   const R = returnable(sale).filter(r => r.max > 0), c = Store.get('dk_clients', sale.clientId), debt = c ? clientDebt(c.id) : 0;
@@ -388,7 +345,7 @@ function openReturn(sale){
     ${c && debt > 0 ? `<div class="sec"><label class="switch"><input type="checkbox" id="rt-refund"> Qarzdan ayirmasdan pulni qaytarish</label><p class="help">Odatda summa avval mijozning qarzidan (${som(debt)}) ayiriladi, ortig'i pul bo'lib qaytariladi.</p></div>` : ''}
     <div class="sec"><div class="fld"><span>Pul qaysi hisobdan qaytariladi</span>${accChips('rt-acc', 'naqd')}</div></div>
     <label class="fld" style="margin-top:10px"><span>Sabab / izoh</span><input class="inp" id="rt-note" placeholder="Masalan: brak, o'lchami to'g'ri kelmadi"></label>`;
-  formModal({title: `Qaytarish · chek №${sale.no}`, body, ok: 'Qaytarish', okIcon: I.ret, onMount: el => {
+  formModal({title: `Qaytarish · chek №${noOf(sale)}`, body, ok: 'Qaytarish', okIcon: I.ret, onMount: el => {
     const upd = () => { let t = 0; $$('[data-ret]', el).forEach(i => { const q = Math.min(num(i.value), +i.dataset.max); t += Math.round(q * +i.dataset.price) }); $('#rt-sum', el).textContent = som(t) };
     el.addEventListener('input', upd);
     el.addEventListener('click', e => { const b = e.target.closest('[data-x="all"]'); if (!b) return; const i = $(`[data-ret="${b.dataset.i}"]`, el); i.value = fmtQty(+i.dataset.max).replace(',', '.'); upd() });
@@ -428,12 +385,12 @@ function clientDetailHTML(id){
     <div class="row-gap" style="margin:12px 0">
       ${b > 0 ? `<button class="btn pri" data-act="pay-client" data-id="${c.id}">${I.cash} Qarz to'lovini olish</button>` : `<button class="btn" data-act="pay-client" data-id="${c.id}">${I.cash} Avans olish</button>`}
       ${Session.can('kassa') ? `<button class="btn" data-act="sell-to" data-id="${c.id}">${I.cart} Sotish</button>` : ''}
-      ${b > 0 && c.phone ? (Sms.auto() ? `<button class="btn" data-act="remind-sms" data-id="${c.id}">${I.msg} SMS eslatma</button>` : `<a class="btn" href="${smsHref(c.phone, smsRemindText(c))}">${I.msg} SMS eslatma</a>`) : ''}
+      ${b > 0 && c.phone ? (Sms.can() ? `<button class="btn" data-act="remind-sms" data-id="${c.id}">${I.msg} SMS eslatma</button>` : `<a class="btn" href="${smsHref(c.phone, smsRemindText(c))}">${I.msg} SMS eslatma</a>`) : ''}
       ${b > 0 && c.tgChatId ? `<button class="btn ghost" data-act="remind-tg" data-id="${c.id}">${I.send}</button>` : ''}
       ${c.phone ? `<a class="btn ghost" href="tel:${normPhone(c.phone)}" aria-label="Qo'ng'iroq">${I.phone}</a>` : ''}
       <button class="btn ghost" data-act="client-edit" data-id="${c.id}" aria-label="Tahrirlash">${I.edit}</button>
     </div>
-    ${open.length ? `<div class="sec"><div class="sec-h"><h3>Qaysi cheklardan qarzi bor</h3><span class="muted small">eski qarz birinchi yopiladi</span></div><div class="list">${open.map(o => `<div class="row"><div class="row-main" data-act="sale-open" data-id="${o.sale.id}"><div class="row-t">Chek №${o.sale.no} · ${fmtDate(o.sale.at)} · ${money(o.left)} so'm</div><div class="row-s">${duePill(o.due)} ${o.due ? '<span class="muted">' + esc(longDay(o.due)) + '</span>' : ''}</div></div><button class="btn sm" data-act="due-edit" data-id="${o.sale.id}">${I.cal} Muddat</button></div>`).join('')}</div></div>` : ''}
+    ${open.length ? `<div class="sec"><div class="sec-h"><h3>Qaysi cheklardan qarzi bor</h3><span class="muted small">eski qarz birinchi yopiladi</span></div><div class="list">${open.map(o => `<div class="row"><div class="row-main" data-act="sale-open" data-id="${o.sale.id}"><div class="row-t">Chek №${noOf(o.sale)} · ${fmtDate(o.sale.at)} · ${money(o.left)} so'm</div><div class="row-s">${duePill(o.due)} ${o.due ? '<span class="muted">' + esc(longDay(o.due)) + '</span>' : ''}</div></div><button class="btn sm" data-act="due-edit" data-id="${o.sale.id}">${I.cal} Muddat</button></div>`).join('')}</div></div>` : ''}
     <div class="minis" style="margin-top:12px"><div class="mini"><div class="k">Xaridlar soni</div><div class="v">${cs.n}</div></div><div class="mini"><div class="k">Jami xarid</div><div class="v">${money(cs.sum)}</div></div><div class="mini"><div class="k">Nasiya limiti</div><div class="v">${c.limit ? money(c.limit) : 'cheksiz'}</div></div></div>
     ${!S().botToken && !c.tgChatId ? '' : `<div class="card" style="padding:12px 14px;margin-top:12px">${c.tgChatId ? `<div class="row-gap"><span class="pill good">${I.send} Telegram ulangan${c.tgUser ? ' · @' + esc(c.tgUser) : ''}</span><span class="spacer"></span><button class="btn sm ghost" data-act="client-unlink" data-id="${c.id}">Uzish</button></div>` : link ? `<div class="small" style="margin-bottom:6px"><b>Telegram'ga ulash havolasi</b></div><div class="row-gap"><span class="code" style="flex:1">${esc(link)}</span><button class="btn sm" data-act="copy" data-text="${esc(link)}">${I.copy}</button></div>` : ''}</div>`}
     <div class="sec"><div class="sec-h"><h3>Tarix</h3></div>${tl.length ? `<div class="list">${tl.map(x => x.h).join('')}</div>` : empty('history', "Hali xarid yo'q")}</div>
@@ -503,14 +460,14 @@ function bindDue(el, onChange){
 }
 function openDueEdit(saleId){
   const s = Store.get('dk_sales', saleId); if (!s) return; let due = s.due || addDays(todayKey(), 7);
-  formModal({title: `Muddat · chek №${s.no}`, cls: 'sm', ok: 'Saqlash', okIcon: I.cal, body: `<p class="help" style="margin-top:0">${esc(clientName(s.clientId))} · nasiya ${som(s.debt)}${s.due ? ` · hozirgi muddat: <b>${esc(longDay(s.due))}</b>` : ''}</p>${dueChips(due)}`,
+  formModal({title: `Muddat · chek №${noOf(s)}`, cls: 'sm', ok: 'Saqlash', okIcon: I.cal, body: `<p class="help" style="margin-top:0">${esc(clientName(s.clientId))} · nasiya ${som(s.debt)}${s.due ? ` · hozirgi muddat: <b>${esc(longDay(s.due))}</b>` : ''}</p>${dueChips(due)}`,
     onMount: el => bindDue(el, k => { due = k }), onOk: () => { if (!due) { toast('Sanani tanlang', 'bad'); return false } setDue(saleId, due); toast('Muddat saqlandi: ' + longDay(due), 'good') }});
 }
 function debtorRow(x){
   const di = dueInfo(x.due);
   return `<div class="row debt ${di.cls === 'bad' ? 'od' : ''}" data-act="client-open" data-id="${x.c.id}"><div class="av" style="background:${phColor(x.c.name)};color:#fff">${esc(initials(x.c.name))}</div>
     <div class="row-main"><div class="row-t">${esc(x.c.name)}</div><div class="row-s">${duePill(x.due)} ${x.due ? `<span>${esc(fmtDate(keyToDate(x.due).getTime()))}</span>` : ''} · ${x.open.length} ta chek</div></div>
-    <div class="row-end"><span class="row-sum ${di.cls === 'bad' ? 'bad' : 'warnc'}">${money(x.debt)}</span><span class="row-gap" style="flex-wrap:nowrap;gap:6px">${x.c.phone ? (Sms.auto() ? `<button class="btn sm ghost" data-act="remind-sms" data-id="${x.c.id}" title="SMS eslatma">${I.msg}</button>` : `<a class="btn sm ghost" href="${smsHref(x.c.phone, smsRemindText(x.c))}" title="SMS eslatma">${I.msg}</a>`) : ''}<button class="btn sm pri" data-act="pay-client" data-id="${x.c.id}">${I.cash} To'lov</button></span></div></div>`;
+    <div class="row-end"><span class="row-sum ${di.cls === 'bad' ? 'bad' : 'warnc'}">${money(x.debt)}</span><span class="row-gap" style="flex-wrap:nowrap;gap:6px">${x.c.phone ? (Sms.can() ? `<button class="btn sm ghost" data-act="remind-sms" data-id="${x.c.id}" title="SMS eslatma">${I.msg}</button>` : `<a class="btn sm ghost" href="${smsHref(x.c.phone, smsRemindText(x.c))}" title="SMS eslatma">${I.msg}</a>`) : ''}<button class="btn sm pri" data-act="pay-client" data-id="${x.c.id}">${I.cash} To'lov</button></span></div></div>`;
 }
 VIEWS.nasiya = () => {
   const tab = state.nf, D = derive();

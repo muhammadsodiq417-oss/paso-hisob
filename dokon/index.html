@@ -2,10 +2,10 @@
 <html lang="uz">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
 <title>PASO Do'kon — savdo va kassa</title>
 <meta name="description" content="PASO do'koni uchun savdo, kassa, ombor, nasiya va hisob-kitob dasturi">
-<meta name="theme-color" content="#111111">
+<meta name="theme-color" content="#f6f3ee">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
@@ -14,22 +14,31 @@
 <link rel="icon" href="icon-192.png">
 <link rel="apple-touch-icon" href="apple-touch-icon.png">
 <link rel="preload" href="fonts/montserrat-latin-700-normal.woff2" as="font" type="font/woff2" crossorigin>
-<link rel="stylesheet" href="styles.css?v=1.2.2">
-<script>try{document.documentElement.dataset.theme=localStorage.getItem('dk_theme')||'dark'}catch(e){}</script>
+<link rel="stylesheet" href="styles.css?v=2.1.0">
+<script>try{document.documentElement.dataset.theme=localStorage.getItem('dk_theme')||'light'}catch(e){}</script>
 </head>
 <body>
 <div id="app"><div class="loading">PASO Do'kon yuklanmoqda…</div></div>
 <div id="modal-root"></div>
+<div id="keys" class="hide"></div>
+<div id="lock" class="hide"></div>
 <div id="toast" aria-live="polite"></div>
 <div id="tip" role="tooltip"></div>
 <div id="print-area"></div>
 <noscript><p style="padding:20px">Dastur ishlashi uchun JavaScript yoqilgan bo'lishi kerak.</p></noscript>
-<script src="js/logo.js?v=1.2.2"></script>
-<script src="js/core.js?v=1.2.2"></script>
-<script src="js/logic.js?v=1.2.2"></script>
-<script src="js/views.js?v=1.2.2"></script>
-<script src="js/views2.js?v=1.2.2"></script>
-<script src="js/pos.js?v=1.2.2"></script>
-<script src="js/boot.js?v=1.2.2"></script>
+<script src="js/logo.js?v=2.1.0"></script>
+<script src="js/core.js?v=2.1.0"></script>
+<script src="js/host.js?v=2.1.0"></script>
+<script src="js/keys.js?v=2.1.0"></script>
+<script src="js/sync.js?v=2.1.0"></script>
+<script src="js/logic.js?v=2.1.0"></script>
+<script src="js/views.js?v=2.1.0"></script>
+<script src="js/views2.js?v=2.1.0"></script>
+<script src="js/dash.js?v=2.1.0"></script>
+<script src="js/koprik.js?v=2.1.0"></script>
+<script src="js/sms.js?v=2.1.0"></script>
+<script src="js/pos.js?v=2.1.0"></script>
+<script src="js/scan.js?v=2.1.0"></script>
+<script src="js/boot.js?v=2.1.0"></script>
 </body>
 </html>

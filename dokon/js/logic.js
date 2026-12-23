@@ -20,7 +20,7 @@ const DEFAULT_SETTINGS = {
   cats: ['Charm', 'Taglik', 'Yelim', 'Ip', 'Furnitura', 'Boshqa'],
   expCats: ['Ijara', 'Oylik', 'Transport', 'Kommunal', 'Soliq', 'Boshqa'],
   receiptW: 80, lowDefault: 5, botToken: '', botUsername: '', tgReceipt: false, tgLow: true,
-  smsMode: 'manual', smsFrom: '', smsKey: '', smsTpl: '', smsReceipt: true, smsDebt: true, smsLow: false, smsAutoOpen: false,
+  smsMode: '', smsFor: '', smsFrom: '', smsKey: '', smsTpl: '', smsReceipt: true, smsDebt: null, smsLow: false,   // bo'sh: PASO serveriga ulansa avtomatik, nasiya cheki
   autoLock: 10, retAdmin: true, cashAdmin: true,      // xavfsizlik: avtomatik qulf (daqiqa), qaytarish va kassa amallari uchun admin PIN
 };
 function S(){ return {...DEFAULT_SETTINGS, ...(Store.get('dk_settings', 'main') || {})} }
@@ -143,13 +143,15 @@ function dayStats(k){
 }
 function rangeStats(from, to){
   const t = {sales: 0, receipts: 0, gross: 0, discount: 0, cost: 0, ret: 0, retCost: 0, cogs: 0, profit: 0, expenses: 0, otherIn: 0, net: 0, newDebt: 0, collected: 0, inAcc: {}, byProd: new Map(), byEmp: new Map(), days: []};
+  // yozuv bor kunlardan tashqarisi aylanib chiqilmaydi (davr boshi noto'g'ri yozilsa ham qotmaydi)
+  const D = derive(), tk = todayKey(); let lo = tk, hi = tk; for (const m of Object.values(D.byDay)) for (const k of m.keys()) { if (k < lo) lo = k; if (k > hi) hi = k }
+  if (from < lo && from < addDays(tk, -3660)) from = lo; if (to > hi) to = hi;
   for (let d = from; d <= to; d = addDays(d, 1)) {
     const s = dayStats(d); t.days.push([d, s]);
     for (const k of ['sales', 'receipts', 'gross', 'discount', 'cost', 'ret', 'retCost', 'cogs', 'profit', 'expenses', 'otherIn', 'net', 'newDebt', 'collected']) t[k] += s[k];
     for (const [a, v] of Object.entries(s.inAcc)) t.inAcc[a] = (t.inAcc[a] || 0) + v;
     for (const [pid, v] of s.byProd) { const x = t.byProd.get(pid) || {pid, name: v.name, unit: v.unit, qty: 0, sum: 0, profit: 0}; x.qty = q3(x.qty + v.qty); x.sum += v.sum; x.profit += v.profit; t.byProd.set(pid, x) }
     for (const [e, v] of s.byEmp) t.byEmp.set(e, (t.byEmp.get(e) || 0) + v);
-    if (d > to || t.days.length > 400) break;
   }
   return t;
 }
@@ -185,10 +187,14 @@ function settle(total, pays, rate, clientId){
   if (debt > 0 && clientId) { const c = Store.get('dk_clients', clientId), lim = +c?.limit || 0; if (lim > 0 && clientBal(clientId) - avansUsed + debt > lim) error = error || `Nasiya limiti oshadi (limit ${som(lim)}, hozirgi qarz ${som(Math.max(0, clientBal(clientId)))})` }
   return {pays: P, paidUzs, change, debt, avansUsed, paid: paidUzs - change, error};
 }
-function nextNo(col){ const tk = todayKey(); let mx = 0; for (const d of Store.data[col].values()) if ((d.day || dayKey(d.at || 0)) === tk) mx = Math.max(mx, +d.no || 0); return mx + 1 }
+// Chek raqami kun ichida ketma-ket. Serverga ulangan 2-, 3-qurilmada raqam yoniga qurilma raqami qo'shiladi: 12/2
+const devNo = () => +LS.get('dev_no') || 1;
+function nextNo(col){ const tk = todayKey(), dv = devNo(); let mx = 0; for (const d of Store.data[col].values()) if ((+d.dv || 1) === dv && (d.day || dayKey(d.at || 0)) === tk) mx = Math.max(mx, +d.no || 0); return dv > 1 ? {no: mx + 1, dv} : {no: mx + 1} }
+const noOf = d => d?.dv > 1 ? `${d.no}/${d.dv}` : (d?.no ?? '');
 
 /* ===================== amallar ===================== */
-function createSale({lines, discount, clientId = '', pays, due = '', note = ''}){
+// build… — yozuvni tayyorlaydi, saqlamaydi: kassada ham, ilovadan kelgan so'rovda ham bitta hisob ishlaydi
+function buildSale({lines, discount, clientId = '', pays, due = '', note = ''}){
   const st = S(), rate = +st.rate, D = derive();
   const c = computeCart(lines, discount);
   if (!c.lines.length) throw new Error("Savat bo'sh");
@@ -199,32 +205,43 @@ function createSale({lines, discount, clientId = '', pays, due = '', note = ''})
   if (x.error) throw new Error(x.error);
   const items = c.lines.map(l => { const p = Store.get('dk_products', l.pid) || {}; return {pid: l.pid, name: p.name || l.name, unit: p.unit || l.unit, qty: l.qty, price: l.price, sum: l.sum, disc: l.disc, net: l.net, cost: Math.round(D.avgCost(l.pid))} });
   const now = Date.now();
-  const sale = Store.save('dk_sales', {no: nextNo('dk_sales'), at: now, day: dayKey(now), clientId, items, subtotal: c.subtotal, discount: c.discount, total: c.total, rate, pays: x.pays, paid: x.paid, change: x.change, debt: x.debt, avansUsed: x.avansUsed, due: x.debt ? due : '', note, by: Session.id || ''});
+  return {...nextNo('dk_sales'), at: now, day: dayKey(now), clientId, items, subtotal: c.subtotal, discount: c.discount, total: c.total, rate, pays: x.pays, paid: x.paid, change: x.change, debt: x.debt, avansUsed: x.avansUsed, due: x.debt ? due : '', note, by: Session.id || ''};
+}
+function createSale(o){
+  const sale = Store.save('dk_sales', buildSale(o)), {items} = sale;
   setTimeout(() => { lowStockCheck(items.map(i => i.pid)); Sms.saleNotify(sale.id); Bot.saleNotify(sale.id) }, 50);
   const custom = items.filter(it => { const p = Store.get('dk_products', it.pid); return p && it.price !== pPrice(p) });
-  if (c.discount) logEv('chegirma', `Chek №${sale.no}: chegirma ${som(c.discount)}`, sale.id);
-  if (custom.length) logEv('narx', `Chek №${sale.no}: narx o'zgartirildi — ${custom.map(it => `${it.name} ${money(it.price)} (asl ${money(pPrice(Store.get('dk_products', it.pid)))})`).join(', ')}`, sale.id);
-  if (x.debt) logEv('nasiya', `Chek №${sale.no}: ${clientName(clientId)} — ${som(x.debt)} nasiya${sale.due ? ', muddat ' + fmtDate(keyToDate(sale.due).getTime()) : ''}`, sale.id);
+  if (sale.discount) logEv('chegirma', `Chek №${noOf(sale)}: chegirma ${som(sale.discount)}`, sale.id);
+  if (custom.length) logEv('narx', `Chek №${noOf(sale)}: narx o'zgartirildi — ${custom.map(it => `${it.name} ${money(it.price)} (asl ${money(pPrice(Store.get('dk_products', it.pid)))})`).join(', ')}`, sale.id);
+  if (sale.debt) logEv('nasiya', `Chek №${noOf(sale)}: ${clientName(sale.clientId)} — ${som(sale.debt)} nasiya${sale.due ? ', muddat ' + fmtDate(keyToDate(sale.due).getTime()) : ''}`, sale.id);
   return sale;
 }
-function returnable(sale){ const rq = derive().retQty.get(sale.id) || {}; return sale.items.map((it, i) => ({i, it, max: q3(it.qty - (rq[i] || 0))})) }
-function createReturn(sale, lines, {mode = 'auto', acc = 'naqd', note = ''} = {}){
+function returnable(sale){
+  const D = derive(), rq = D.retQty.get(sale.id) || {}, back = {}; for (const r of D.rets) if (r.saleId === sale.id) for (const x of r.items) back[x.line] = (back[x.line] || 0) + (+x.sum || 0);
+  return sale.items.map((it, i) => ({i, it, max: q3(it.qty - (rq[i] || 0)), back: back[i] || 0}));
+}
+// mode: auto — avval qarzdan, ortig'i pul; refund — hammasi pul; hisob — hammasi hisobdan (hamkor ilovadan qaytarsa kassadan pul chiqmaydi)
+function buildReturn(sale, lines, {mode = 'auto', acc = 'naqd', note = ''} = {}){
   const rate = +S().rate, R = returnable(sale);
   const items = [];
   for (const {i, qty} of lines) {
     const r = R[i]; const qq = q3(Math.min(+qty || 0, r?.max || 0)); if (qq <= 0) continue;
-    const it = sale.items[i], unitNet = it.net / it.qty;
-    items.push({line: i, pid: it.pid, name: it.name, unit: it.unit, qty: qq, price: Math.round(unitNet), sum: Math.round(unitNet * qq), cost: +it.cost || 0});
+    const it = sale.items[i], unitNet = it.net / it.qty, left = Math.max(0, it.net - r.back);
+    // oxirgi qaytarishda qolgan summa olinadi: bo'lib qaytarilganda yaxlitlash chekdan oshib ketmaydi
+    items.push({line: i, pid: it.pid, name: it.name, unit: it.unit, qty: qq, price: Math.round(unitNet), sum: qq >= r.max ? left : Math.min(left, Math.round(unitNet * qq)), cost: +it.cost || 0});
   }
   if (!items.length) throw new Error('Qaytariladigan miqdorni kiriting');
   const total = items.reduce((a, x) => a + x.sum, 0);
   let debtReduce = 0;
-  if (sale.clientId && mode !== 'refund') debtReduce = Math.min(total, clientDebt(sale.clientId));
+  if (sale.clientId && mode !== 'refund') debtReduce = mode === 'hisob' ? total : Math.min(total, clientDebt(sale.clientId));
   const refUzs = total - debtReduce;
   const refund = refUzs > 0 ? [{acc, amount: accCur(acc) === 'USD' ? r2(refUzs / rate) : refUzs, uzs: refUzs}] : [];
   const now = Date.now();
-  const r = Store.save('dk_returns', {no: nextNo('dk_returns'), saleId: sale.id, saleNo: sale.no, clientId: sale.clientId || '', at: now, day: dayKey(now), items, total, debtReduce, refund, rate, note, by: Session.id || ''});
-  logEv('qaytarish', `Chek №${sale.no}: ${items.map(i => i.name + ' ' + fmtQty(i.qty)).join(', ')} qaytarildi — ${som(total)}${debtReduce ? ` (qarzdan ${money(debtReduce)})` : ''}${note ? ' · ' + note : ''}`, r.id);
+  return {...nextNo('dk_returns'), saleId: sale.id, saleNo: noOf(sale), clientId: sale.clientId || '', at: now, day: dayKey(now), items, total, debtReduce, refund, rate, note, by: Session.id || ''};
+}
+function createReturn(sale, lines, o){
+  const r = Store.save('dk_returns', buildReturn(sale, lines, o)), {items, total, debtReduce, note} = r;
+  logEv('qaytarish', `Chek №${noOf(sale)}: ${items.map(i => i.name + ' ' + fmtQty(i.qty)).join(', ')} qaytarildi — ${som(total)}${debtReduce ? ` (qarzdan ${money(debtReduce)})` : ''}${note ? ' · ' + note : ''}`, r.id);
   return r;
 }
 // nasiya muddatini o'zgartirish (uzaytirish)
@@ -232,8 +249,10 @@ function setDue(saleId, due){
   const s = Store.get('dk_sales', saleId); if (!s) throw new Error('Chek topilmadi');
   if (due && !/^\d{4}-\d{2}-\d{2}$/.test(due)) throw new Error("Sana noto'g'ri");
   Store.save('dk_sales', {id: saleId, due: due || ''});
-  logEv('muddat', `Chek №${s.no} (${clientName(s.clientId)}): muddat ${s.due ? fmtDate(keyToDate(s.due).getTime()) : 'yo\'q'} → ${due ? fmtDate(keyToDate(due).getTime()) : 'muddatsiz'}`, saleId);
+  logEv('muddat', `Chek №${noOf(s)} (${clientName(s.clientId)}): muddat ${s.due ? fmtDate(keyToDate(s.due).getTime()) : 'yo\'q'} → ${due ? fmtDate(keyToDate(due).getTime()) : 'muddatsiz'}`, saleId);
 }
+// boshqa valyutada to'langanda 1 sentgacha farq — yaxlitlash, qarz emas
+const centOf = (cur, rate) => cur === 'USD' ? 0.011 : Math.ceil(rate / 100) + 1;
 function createPurchase({supplierId = '', cur = 'UZS', rate, lines, pays = [], note = ''}){
   rate = +rate || +S().rate;
   const items = lines.filter(l => q3(l.qty) > 0).map(l => {
@@ -243,20 +262,25 @@ function createPurchase({supplierId = '', cur = 'UZS', rate, lines, pays = [], n
   if (!items.length) throw new Error("Kamida bitta mahsulot qo'shing");
   const total = cur === 'USD' ? r2(items.reduce((a, x) => a + x.sum, 0)) : items.reduce((a, x) => a + x.sum, 0);
   const P = pays.filter(p => +p.amount > 0).map(p => { const ac = accCur(p.acc), amount = ac === 'USD' ? r2(p.amount) : Math.round(p.amount); return {acc: p.acc, amount, uzs: conv(amount, ac, 'UZS', rate), inCur: conv(amount, ac, cur, rate)} });
-  const paidCur = cur === 'USD' ? r2(P.reduce((a, p) => a + p.inCur, 0)) : P.reduce((a, p) => a + p.inCur, 0);
+  let paidCur = cur === 'USD' ? r2(P.reduce((a, p) => a + p.inCur, 0)) : P.reduce((a, p) => a + p.inCur, 0);
+  if (P.some(p => accCur(p.acc) !== cur) && Math.abs(total - paidCur) < centOf(cur, rate)) paidCur = total;   // valyuta yaxlitlashidan chiqqan tiyin qarz emas
   if (paidCur - total > (cur === 'USD' ? 0.01 : 1)) throw new Error("To'lov xarid summasidan oshib ketdi");
   const debt = cur === 'USD' ? r2(Math.max(0, total - paidCur)) : Math.max(0, total - paidCur);
   if (debt > 0 && !supplierId) throw new Error("Qarzga olish uchun ta'minotchini tanlang");
   for (const l of lines) if (l.newPrice > 0) Store.save('dk_products', {id: l.pid, ...(Store.get('dk_products', l.pid)?.priceCur === 'USD' ? {priceUsd: r2(l.newPrice)} : {price: Math.round(l.newPrice)})});
   const now = Date.now();
-  return Store.save('dk_purchases', {no: nextNo('dk_purchases'), supplierId, at: now, day: dayKey(now), cur, rate, items, total, totalUzs: conv(total, cur, 'UZS', rate), pays: P, paid: paidCur, debt, note, by: Session.id || ''});
+  return Store.save('dk_purchases', {...nextNo('dk_purchases'), supplierId, at: now, day: dayKey(now), cur, rate, items, total, totalUzs: conv(total, cur, 'UZS', rate), pays: P, paid: paidCur, debt, note, by: Session.id || ''});
 }
-function payDebt({kind, partyId, acc, amount, debtCur = 'UZS', note = ''}){
+function buildPay({kind, partyId, acc, amount, debtCur = 'UZS', note = ''}){
   const rate = +S().rate, ac = accCur(acc); amount = ac === 'USD' ? r2(amount) : Math.round(+amount || 0);
   if (!(amount > 0)) throw new Error('Summani kiriting');
-  const now = Date.now();
-  const d = Store.save('dk_debtpay', {kind, partyId, acc, amount, uzs: conv(amount, ac, 'UZS', rate), debtCur, debtAmount: conv(amount, ac, debtCur, rate), rate, at: now, day: dayKey(now), note, by: Session.id || ''});
-  if (kind === 'client') setTimeout(() => { Sms.debtPayNotify(d.id); Bot.debtPayNotify(d.id) }, 50);
+  const now = Date.now(); let uzs = conv(amount, ac, 'UZS', rate), debtAmount = conv(amount, ac, debtCur, rate);
+  if (ac !== debtCur) { const owe = kind === 'client' ? clientBal(partyId) : supBal(partyId)[debtCur]; if (owe > 0 && Math.abs(owe - debtAmount) < centOf(debtCur, rate)) { debtAmount = owe; if (kind === 'client') uzs = owe } }
+  return {kind, partyId, acc, amount, uzs, debtCur, debtAmount, rate, at: now, day: dayKey(now), note, by: Session.id || ''};
+}
+function payDebt(o){
+  const d = Store.save('dk_debtpay', buildPay(o));
+  if (d.kind === 'client') setTimeout(() => { Sms.debtPayNotify(d.id); Bot.debtPayNotify(d.id) }, 50);
   return d;
 }
 function cashOp({type, acc, amount, cat = '', note = ''}){
@@ -291,9 +315,9 @@ function flows(){
   if (_Fv === Store.ver && _F) return _F;
   const D = derive(), out = [];
   const f = (at, acc, amount, kind, label, ref, col) => { if (!(acc in ACC) || !amount) return; out.push({at, day: dayKey(at), acc, amount: +amount, kind, label, ref, col}) };
-  for (const s of D.sales) { const l = `Sotuv №${s.no}` + (s.clientId ? ' · ' + clientName(s.clientId) : ''); for (const p of s.pays || []) f(s.at, p.acc, p.amount, 'sotuv', l, s.id, 'dk_sales'); if (s.change) f(s.at, 'naqd', -s.change, 'qaytim', `Qaytim №${s.no}`, s.id, 'dk_sales') }
+  for (const s of D.sales) { const l = `Sotuv №${noOf(s)}` + (s.clientId ? ' · ' + clientName(s.clientId) : ''); for (const p of s.pays || []) f(s.at, p.acc, p.amount, 'sotuv', l, s.id, 'dk_sales'); if (s.change) f(s.at, 'naqd', -s.change, 'qaytim', `Qaytim №${noOf(s)}`, s.id, 'dk_sales') }
   for (const r of D.rets) for (const p of r.refund || []) f(r.at, p.acc, -p.amount, 'qaytarish', `Qaytarish (chek №${r.saleNo})`, r.id, 'dk_returns');
-  for (const p of D.purs) for (const x of p.pays || []) f(p.at, x.acc, -x.amount, 'xarid', `Kirim №${p.no}` + (p.supplierId ? ' · ' + supName(p.supplierId) : ''), p.id, 'dk_purchases');
+  for (const p of D.purs) for (const x of p.pays || []) f(p.at, x.acc, -x.amount, 'xarid', `Kirim №${noOf(p)}` + (p.supplierId ? ' · ' + supName(p.supplierId) : ''), p.id, 'dk_purchases');
   for (const d of D.dps) f(d.at, d.acc, d.kind === 'client' ? d.amount : -d.amount, d.kind === 'client' ? 'undirish' : 'tolov', d.kind === 'client' ? `Qarz to'lovi · ${clientName(d.partyId)}` : `Ta'minotchiga to'lov · ${supName(d.partyId)}`, d.id, 'dk_debtpay');
   for (const c of D.cash) {
     if (c.type === 'transfer') { f(c.at, c.from, -c.amount, 'transfer', `O'tkazma → ${accName(c.to)}`, c.id, 'dk_cash'); f(c.at, c.to, c.amountTo, 'transfer', `O'tkazma ← ${accName(c.from)}`, c.id, 'dk_cash') }
@@ -355,7 +379,9 @@ let _pop = null, _popv = -1;
 function popularity(){ if (_popv === Store.ver && _pop) return _pop; const m = new Map(), from = Date.now() - 30 * 864e5; for (const s of derive().sales) { if (s.at < from) break; for (const it of s.items) m.set(it.pid, (m.get(it.pid) || 0) + 1) } _pop = m; _popv = Store.ver; return m }
 const canStock = () => Session.isAdmin() || Session.user?.role === 'omborchi';
 const norm = s => String(s || '').toLowerCase().replace(/[‘’ʻʼ`´]/g, "'");
-const findByCode = code => { code = String(code || '').trim(); if (!code) return null; return Store.all('dk_products').find(p => p.active !== false && (p.barcode === code || (p.sku && p.sku === code))) || null };
+// katta-kichik harf farq qilmaydi; 12–14 xonali kodda bosh nol ham (skanerlar UPC kodni turlicha yuboradi)
+const codeKey = c => { c = String(c || '').trim().toLowerCase(); return /^\d{12,14}$/.test(c) ? c.replace(/^0+/, '') : c };
+const findByCode = (code, bcOnly = false) => { const k = codeKey(code); if (!k) return null; const xs = Store.all('dk_products').filter(p => p.active !== false); return xs.find(p => codeKey(p.barcode) === k) || (bcOnly ? null : xs.find(p => codeKey(p.sku) === k)) || null };
 
 /* ===================== chek ===================== */
 function receiptLines(sale){
@@ -370,7 +396,7 @@ function receiptLines(sale){
 function receiptText(sale){
   const {st, c, items, pays} = receiptLines(sale), bal = sale.clientId ? clientBal(sale.clientId) : 0;
   return [
-    `🧾 ${st.shop} — chek №${sale.no}`, `${fmtDate(sale.at)} ${fmtTime(sale.at)}`, '',
+    `🧾 ${st.shop} — chek №${noOf(sale)}`, `${fmtDate(sale.at)} ${fmtTime(sale.at)}`, '',
     ...items.map(i => `• ${i.name}\n   ${i.line} = ${i.sum}`), '',
     sale.discount ? `Chegirma: −${money(sale.discount)}` : null,
     `Jami: ${som(sale.total)}`,
@@ -423,7 +449,7 @@ const Bot = {
   },
   toAdmins(text){ if (!this.token()) return; for (const e of Store.all('dk_employees')) if (e.tgChatId && e.role === 'admin' && e.active !== false) this.send(e.tgChatId, text).catch(() => {}) },
   async processQueue(){
-    if (this.busy || !navigator.onLine || !this.token() || !Store.ready) return;
+    if (this.busy || !Lead.on || !navigator.onLine || !this.token() || !Store.ready) return;
     this.busy = true;
     try {
       for (const s0 of derive().sales.slice(0, 300)) {
@@ -437,13 +463,13 @@ const Bot = {
       }
     } finally { this.busy = false }
   },
-  // PASO ochiq turgan bitta qurilma "navbatchi" bo'lib botga javob beradi (60 s ijara)
+  // PASO ochiq turgan bitta qurilma "navbatchi" bo'lib botga javob beradi. 5 daqiqalik ijara: serverga kam yozilsin
   syncPolling(){ if (this._lt) return; this._lt = setInterval(() => this.tick(), 20000); setTimeout(() => this.tick(), 1500) },
   tick(){
-    const ok = !!this.token() && Store.ready && !!Session.user && !LS.get('bot_off');
+    const ok = !!this.token() && Store.ready && !!(Session.user || Lock.on) && !LS.get('bot_off');
     const L = Store.get('dk_settings', 'botLease') || {}, now = Date.now();
     if (ok && (L.device === DEVICE_ID || !(L.until > now))) {
-      if (L.device !== DEVICE_ID || (L.until || 0) - now < 40000) Store.save('dk_settings', {id: 'botLease', device: DEVICE_ID, by: Session.id || '', until: now + 60000}, {silent: true});
+      if (L.device !== DEVICE_ID || (L.until || 0) - now < 120000) Store.save('dk_settings', {id: 'botLease', device: DEVICE_ID, by: Session.id || '', until: now + 300000}, {silent: true});
       if (!this.polling) { this.polling = true; this.err = null; this.loop() }
     } else if (this.polling) { this.polling = false; this.ctrl?.abort() }
     this.processQueue();
@@ -490,78 +516,10 @@ const Bot = {
     if (!byChat) return this.send(chatId, 'Avval telefon raqamingizni yuboring 👇', contactKb);
     if (/xarid/i.test(text)) {
       const list = (derive().salesByClient.get(byChat.id) || []).slice(0, 5);
-      return this.send(chatId, list.length ? 'Oxirgi xaridlaringiz:\n\n' + list.map(s => `№${s.no} · ${fmtDate(s.at)} — ${som(s.total)}${s.debt ? ' (nasiya ' + money(s.debt) + ')' : ''}`).join('\n') : "Hali xaridlaringiz yo'q.", kb);
+      return this.send(chatId, list.length ? 'Oxirgi xaridlaringiz:\n\n' + list.map(s => `№${noOf(s)} · ${fmtDate(s.at)} — ${som(s.total)}${s.debt ? ' (nasiya ' + money(s.debt) + ')' : ''}`).join('\n') : "Hali xaridlaringiz yo'q.", kb);
     }
     if (/qarz/i.test(text)) { const b = clientBal(byChat.id); return this.send(chatId, b > 0 ? `Qarzingiz: ${som(b)}` : b < 0 ? `Avansingiz: ${som(-b)}` : "Qarzingiz yo'q ✅", kb) }
     return this.send(chatId, `Savollar bo'yicha: ${st.phone}`, kb);
   },
 };
-/* ===================== SMS xabarnoma — do'kon telefonining SIM kartasidan ===================== */
-// Android telefonda «httpSMS» ilovasi: dastur so'rov yuboradi -> telefon o'z raqamidan SMS jo'natadi
-const SMS_API = 'https://api.httpsms.com/v1/messages/send';
-const DEFAULT_SMS_TPL = "{dokon}: chek {chek}, {sana}. Jami {jami} so'm.{nasiya} Rahmat! {tel}";
-const GSM_MAP = {'‘': "'", '’': "'", 'ʻ': "'", 'ʼ': "'", '`': "'", '´': "'", '—': '-', '–': '-', '−': '-', '№': '#', '×': 'x', '•': '-', '…': '...', ' ': ' ', ' ': ' ', '«': '"', '»': '"', '“': '"', '”': '"'};
-const gsmText = t => String(t || '').replace(/[‘’ʻʼ`´—–−№×•…  «»“”]/g, c => GSM_MAP[c]).replace(/[ \t]+/g, ' ').trim();
-const GSM7 = /^[@£$¥èéùìòÇ\nØø\rÅåΔ_ΦΓΛΩΠΨΣΘΞÆæßÉ !"#¤%&'()*+,\-./0-9:;<=>?¡A-ZÄÖÑÜ§¿a-zäöñüà^{}\\[~\]|€]*$/;
-function smsParts(t){ const g = GSM7.test(t), len = g ? [...t].reduce((a, c) => a + ('^{}\\[~]|€'.includes(c) ? 2 : 1), 0) : t.length; return {len, gsm: g, parts: len <= (g ? 160 : 70) ? 1 : Math.ceil(len / (g ? 153 : 67))} }
-function smsSaleText(s, tpl){
-  const st = S(), bal = s.clientId ? clientBal(s.clientId) : 0, dd = s.due ? fmtDate(keyToDate(s.due).getTime()).slice(0, 5) : '';
-  const nasiya = s.debt > 0 ? ` Nasiya ${money(s.debt)} so'm${dd ? ', muddat ' + dd : ''}. Umumiy qarz ${money(Math.max(0, bal))} so'm.` : bal > 0 ? ` Umumiy qarz ${money(bal)} so'm.` : '';
-  const v = {dokon: st.shop, chek: '#' + s.no, sana: `${fmtDate(s.at).slice(0, 5)} ${fmtTime(s.at)}`, jami: money(s.total), tolandi: money(s.paid), qarz: money(s.debt || 0), nasiya, muddat: dd, umumiy_qarz: money(Math.max(0, bal)), mahsulotlar: s.items.map(i => `${i.name} ${fmtQty(i.qty)}${i.unit === 'dona' ? '' : ' ' + unitName(i.unit)}`).join(', '), tel: st.phone || '', mijoz: clientName(s.clientId)};
-  return gsmText((tpl || st.smsTpl || DEFAULT_SMS_TPL).replace(/\{(\w+)\}/g, (m, k) => k in v ? v[k] : m));
-}
-function smsRemindText(c){
-  const st = S(), b = clientBal(c.id), o = debtAging(c.id).filter(x => x.due).sort((a, b) => a.due < b.due ? -1 : 1)[0];
-  return gsmText(`${st.shop}: hurmatli ${c.name}, qarzingiz ${money(Math.max(0, b))} so'm.${o ? ' Muddat: ' + fmtDate(keyToDate(o.due).getTime()).slice(0, 5) + '.' : ''} ${st.phone || ''}`);
-}
-const Sms = {
-  busy: false,
-  cfg(){ const s = S(); return {mode: s.smsMode || 'manual', key: String(s.smsKey || '').trim(), from: normPhone(s.smsFrom || '')} },
-  auto(){ const c = this.cfg(); return c.mode === 'auto' && !!c.key && digits(c.from).length >= 12 },
-  async send(to, text){
-    const c = this.cfg();
-    if (!c.key) throw new Error('SMS API kaliti kiritilmagan');
-    if (digits(c.from).length < 12) throw new Error('Yuboruvchi telefon raqami kiritilmagan');
-    const ph = normPhone(to); if (digits(ph).length < 12) throw new Error("Telefon raqami to'liq emas");
-    let r;
-    try { r = await fetch(SMS_API, {method: 'POST', headers: {'x-api-key': c.key, 'Content-Type': 'application/json', Accept: 'application/json'}, body: JSON.stringify({content: text, from: c.from, to: ph})}) }
-    catch (e) { const err = new Error("SMS xizmatiga ulanib bo'lmadi (internetni tekshiring)"); err.net = true; throw err }
-    const j = await r.json().catch(() => ({}));
-    if (!r.ok) throw new Error(r.status === 401 ? "API kalit noto'g'ri" : (j.message || 'Xato ' + r.status));
-    return j.data || j;
-  },
-  // Sotuv xabari navbati sotuv hujjatida: internet bo'lmasa keyin yuboriladi, ikki marta ketmaydi
-  saleNotify(id){
-    const s = Store.get('dk_sales', id); if (!s || !s.clientId || !S().smsReceipt || !this.auto()) return;
-    const c = Store.get('dk_clients', s.clientId);
-    Store.save('dk_sales', {id, sms: c?.phone ? {status: 'pending', device: DEVICE_ID, at: Date.now(), tries: 0} : {status: 'nophone', at: Date.now()}}, {silent: true});
-    this.processQueue();
-  },
-  resend(id){ const s = Store.get('dk_sales', id); if (!s) return; Store.save('dk_sales', {id, sms: {status: 'pending', device: DEVICE_ID, at: Date.now(), tries: 0}}, {silent: true}); return this.processQueue() },
-  async processQueue(){
-    if (this.busy || !navigator.onLine || !this.auto() || !Store.ready) return;
-    this.busy = true;
-    try {
-      for (const s0 of derive().sales.slice(0, 300)) {
-        const s = Store.get('dk_sales', s0.id) || s0, n = s.sms;
-        if (!n || n.status !== 'pending' || n.device !== DEVICE_ID) continue;
-        const c = Store.get('dk_clients', s.clientId);
-        if (!c?.phone) { Store.save('dk_sales', {id: s.id, sms: {status: 'nophone', at: Date.now()}}, {silent: true}); continue }
-        try { await this.send(c.phone, smsSaleText(s)); Store.save('dk_sales', {id: s.id, sms: {status: 'sent', at: Date.now(), to: normPhone(c.phone)}}) }
-        catch (e) {
-          if (e.net && (n.tries || 0) < 30) { Store.save('dk_sales', {id: s.id, sms: {...n, tries: (n.tries || 0) + 1}}, {silent: true}); break }
-          Store.save('dk_sales', {id: s.id, sms: {status: 'failed', at: Date.now(), error: e.message}});
-        }
-      }
-    } finally { this.busy = false }
-  },
-  debtPayNotify(id){
-    const d = Store.get('dk_debtpay', id), c = d && Store.get('dk_clients', d.partyId); if (!c?.phone || !S().smsDebt || !this.auto()) return;
-    const b = clientBal(c.id);
-    this.send(c.phone, gsmText(`${S().shop}: ${fmtCur(d.amount, accCur(d.acc))} to'lov qabul qilindi. ${b > 0 ? 'Qolgan qarz: ' + som(b) + '.' : b < 0 ? 'Avans: ' + som(-b) + '.' : "Qarz to'liq yopildi."} Rahmat!`))
-      .then(() => Store.save('dk_debtpay', {id, sms: {status: 'sent', at: Date.now()}}, {silent: true})).catch(e => toast('SMS ketmadi: ' + e.message, 'warn'));
-  },
-};
-
 const botLink = (kind, id) => S().botUsername ? `https://t.me/${S().botUsername}?start=${kind}_${id}` : '';
-const smsHref = (phone, text) => `sms:${normPhone(phone)}?&body=${encodeURIComponent(text)}`;

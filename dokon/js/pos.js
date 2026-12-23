@@ -10,10 +10,11 @@ const Cart = {
   persist(){ LS.set('cart', JSON.stringify(this.c)); LS.set('held', JSON.stringify(this.held)) },
   prod(l){ return Store.get('dk_products', l.pid) },
   price(l){ return l.custom ? Math.round(+l.price || 0) : pPrice(this.prod(l)) },
-  lines(){ return this.c.lines.filter(l => this.prod(l) && !this.prod(l).deleted).map(l => ({pid: l.pid, qty: l.qty, price: this.price(l), k: l.k})) },
+  live(l){ const p = this.prod(l); return p && !p.deleted && p.active !== false },
+  lines(){ return this.c.lines.filter(l => this.live(l)).map(l => ({pid: l.pid, qty: l.qty, price: this.price(l), k: l.k})) },
   calc(){ if (this.c.clientId && !Store.get('dk_clients', this.c.clientId)) this.c.clientId = ''; return computeCart(this.lines(), this.c.discount) },
   inCart(pid){ return this.c.lines.reduce((a, l) => a + (l.pid === pid ? q3(l.qty) : 0), 0) },
-  changed(flashK){ this.persist(); this.flash = flashK; paintPOS() },
+  changed(flashK){ this.persist(); this.flash = flashK; paintPOS(); for (const m of [...modals]) m.onCart?.() },
   add(p, qty = 1){
     qty = q3(qty); if (!(qty > 0)) return false;
     // omborda boridan ortiq savatga tushmaydi
@@ -32,8 +33,8 @@ const Cart = {
   },
   // boshqa qurilmada sotilib qoldiq kamaysa yoki eski savat bo'lsa — savat qoldiqqa moslanadi
   fit(){
-    const D = derive(), used = new Map(); let ch = false;
-    for (const l of this.c.lines) { const p = this.prod(l); if (!p) continue; const u = used.get(l.pid) || 0, mx = Math.max(0, q3(D.stockOf(l.pid) - u)); if (q3(l.qty) > mx) { l.qty = fracUnit(p.unit) ? mx : Math.floor(mx); ch = true } used.set(l.pid, q3(u + l.qty)) }
+    const D = derive(), used = new Map(), n0 = this.c.lines.length; this.c.lines = this.c.lines.filter(l => this.live(l)); let ch = this.c.lines.length < n0;
+    for (const l of this.c.lines) { const p = this.prod(l); if (!fracUnit(p.unit) && !Number.isInteger(l.qty)) { l.qty = Math.max(1, Math.round(l.qty)); ch = true } const u = used.get(l.pid) || 0, mx = Math.max(0, q3(D.stockOf(l.pid) - u)); if (q3(l.qty) > mx) { l.qty = fracUnit(p.unit) ? mx : Math.floor(mx); ch = true } used.set(l.pid, q3(u + l.qty)) }
     if (ch) { this.c.lines = this.c.lines.filter(l => q3(l.qty) > 0); this.persist(); toast("Savat ombor qoldig'iga moslandi", 'warn') }
     return ch;
   },
@@ -54,7 +55,7 @@ MOUNT.kassa = v => { const q = $('#pos-q', v); q.value = state.pq || ''; if (mat
 PATCH.kassa = () => paintPOS();
 function paintPOS(){
   const bar = $('#cart-bar');
-  if (state.screen !== 'shell' || state.view !== 'kassa') { bar?.classList.add('hide'); return }
+  if (state.screen !== 'shell' || state.view !== 'kassa' || !Session.user) { bar?.classList.add('hide'); return }
   Cart.fit(); paintCats(); paintTiles(); $$('.cart[data-cart]').forEach(paintCart); const pc = $('#pos-cart'); if (pc) paintCart(pc);
   const c = Cart.calc(), n = c.lines.length;
   if (bar) { bar.classList.toggle('hide', !n || modals.length > 0); const h = `<span class="cnt">${n}</span><span class="t num">${money(c.total)}</span><span class="go">Savat ›</span>`; if (bar._h !== h) { bar.innerHTML = h; bar._h = h } }
@@ -146,6 +147,7 @@ function handleCode(code){
   const p = findByCode(code);
   if (!p) { beep(220, 160); toast('Shtrix-kod topilmadi: ' + code, 'warn'); return }
   if (state.view !== 'kassa') go('kassa');
+  const q = $('#pos-q'); if (q?.value) { q.value = ''; state.pq = ''; paintPOS() }
   posAdd(p, $(`.tile[data-pid="${p.id}"]`));
 }
 function openQtySheet(p){
@@ -170,6 +172,9 @@ function openQtySheet(p){
     });
     el.addEventListener('radio', e => { mode = e.detail.v; val = ''; upd() });
     setTimeout(upd, 0);
+    mm.snap = () => { const v = val; return () => { val = v; upd() } };
+    // miqdor yozilgan bo'lsa saqlab, keyingi mahsulotga o'tadi
+    mm.onScan = code => { const q = qty(); if (q > 0 && q <= mx + 1e-9) { ok(); if (!modals.includes(mm)) return Scan.on(code) } beep(220, 160); toast(`Avval «${p.name}» miqdorini kiriting`, 'warn') };
     mm.onKey = e => { if (/^[0-9]$/.test(e.key)) { val = val.length < 10 ? (val === '0' ? e.key : val + e.key) : val; upd() } else if (e.key === ',' || e.key === '.') { if (!val.includes(',') && mode === 'qty') { val = (val || '0') + ','; upd() } } else if (e.key === 'Backspace') { val = val.slice(0, -1); upd() } else if (e.key === 'Enter') ok() };
     upd();
   }});
@@ -211,7 +216,7 @@ function openHeld(){
 }
 function openCartSheet(){
   const m = openModal(`<div class="mh"><h2>Savat</h2><button class="icon-btn" data-act="close">${I.x}</button></div><div class="sheet-cart"><aside class="cart" data-cart="1"></aside></div>`, {onMount: el => paintCart($('.cart', el))});
-  m.onClose = () => setTimeout(paintPOS, 170);
+  m.onClose = () => setTimeout(paintPOS, 170); m.onScan = handleCode;
   paintPOS();
 }
 
@@ -219,10 +224,10 @@ function openCartSheet(){
 function openPay(mode = 'full'){
   while (modals.length) closeModal();
   if (Cart.fit()) { paintPOS(); return }
-  const c = Cart.calc(); if (!c.lines.length) return toast("Savat bo'sh", 'bad');
+  let c = Cart.calc(); if (!c.lines.length) return toast("Savat bo'sh", 'bad');
   const rate = +S().rate;
   const F = {mode, method: 'naqd', given: '', usd: '', P: Object.fromEntries([...ACC_KEYS, 'avans'].map(k => [k, ''])), down: '', downAcc: 'naqd', due: addDays(todayKey(), 7), note: ''};
-  const client = () => Cart.c.clientId && Store.get('dk_clients', Cart.c.clientId);
+  const client = () => Cart.c.clientId && Store.get('dk_clients', Cart.c.clientId), hamkor = () => partyOf(Cart.c.clientId);   // Usluga va Zakatovka bilan muddat kelishilmaydi
   const usdFull = () => r2(Math.ceil(c.total / rate * 100) / 100);
   const pays = () => {
     if (F.mode === 'nasiya') return num(F.down) > 0 ? [{acc: F.downAcc, amount: num(F.down)}] : [];
@@ -233,8 +238,11 @@ function openPay(mode = 'full'){
   };
   const bills = () => [...new Set([1000, 5000, 10000, 50000, 100000, 200000].map(s => Math.ceil(c.total / s) * s).filter(v => v > c.total))].slice(0, 4);
   const METHODS = [['naqd', "Naqd so'm", 'cash'], ['karta', 'Karta', 'wallet'], ['click', 'Click', 'zap'], ['payme', 'Payme', 'phone2'], ['usd', 'Dollar', 'dollar'], ['mix', 'Aralash', 'layers']];
-  const m = openModal(`<div class="mh"><h2>To'lov</h2><button class="icon-btn" data-act="close" aria-label="Yopish">${I.x}</button></div><div class="mb" id="py-b"></div><div class="mf"><button class="btn" data-act="close">Bekor</button><button class="btn pri xl" data-x="sell" id="py-ok">${I.check} Sotish</button></div>`, {onMount: (el, mm) => {
-    const body = $('#py-b', el);
+  const m = openModal(`<div class="mh"><h2>To'lov</h2><button class="icon-btn" data-act="close" aria-label="Yopish">${I.x}</button></div><div class="mb" id="py-b"></div><div class="mf"><span class="pay-chg" id="py-chg"></span><span class="pay-err" id="py-err" role="alert"></span><button class="btn" data-act="close">Bekor</button><button class="btn pri xl" data-x="sell" id="py-ok">${I.check} Sotish</button></div>`, {cls: 'lg', onMount: (el, mm) => {
+    const body = $('#py-b', el), SUM = '[data-f="given"],[data-f="usd"],[data-f="down"],[data-pa]';
+    // raqam tugmalari yozadigan maydon: oxirgi bosilgani yoki birinchisi
+    let last = null; const cur = () => last?.isConnected ? last : $(SUM, body);
+    const pad = () => { const f = cur(), np = $('.numpad', body); np.classList.toggle('off', !f); const b = np.children[9], k = f && (f.dataset.f === 'usd' || f.dataset.pa === 'usd') ? ',' : '000'; b.dataset.k = b.textContent = k };
     const build = () => {
       const cl = client(), bal = cl ? clientBal(cl.id) : 0, avans = cl ? clientAvans(cl.id) : 0;
       const head = `<div class="pay-total"><div class="k">To'lanadigan summa</div><div class="v num">${money(c.total)} <small>so'm</small></div><div class="s">≈ ${usd(c.total / rate)} · ${c.lines.length} xil mahsulot${c.discount ? ' · chegirma ' + money(c.discount) : ''}</div></div>
@@ -251,27 +259,34 @@ function openPay(mode = 'full'){
         main = `<div class="nas-step ${cl ? 'ok' : 'need'}"><div class="step-h"><span class="n">1</span>Kim oladi?</div>${cl ? `<div class="emp-btn" style="padding:10px 12px"><div class="av" style="background:${phColor(cl.name)};color:#fff">${esc(initials(cl.name))}</div><div style="flex:1;min-width:0"><div class="row-t">${esc(cl.name)}</div><div class="small muted">${esc(fmtPhone(cl.phone) || "telefon yo'q")}${bal > 0 ? ` · hozirgi qarzi ${money(bal)}` : ''}</div></div><button type="button" class="btn sm" data-x="client">O'zgartirish</button></div>` : `<button type="button" class="btn lg block pick-client" data-x="client">${I.user} Mijozni tanlang</button><p class="help" style="margin:6px 0 0">Nasiya faqat mijoz nomiga yoziladi — keyin kim qancha qarzligi ko'rinib turadi.</p>`}</div>
           <div class="nas-step"><div class="step-h"><span class="n">2</span>Hozir qancha to'laydi? <span class="muted small">(ixtiyoriy)</span></div><input class="inp big num" data-f="down" inputmode="numeric" value="${esc(F.down)}" placeholder="0"><div class="chips" style="margin-top:8px"><button type="button" class="chip" data-x="down" data-v="0">Hech narsa</button><button type="button" class="chip" data-x="down" data-v="${roundTo(c.total / 2, 1000)}">Yarmi · ${money(roundTo(c.total / 2, 1000))}</button></div>
             <div class="down-acc ${num(F.down) > 0 ? '' : 'hide'}" style="margin-top:8px">${accChips('down-acc', F.downAcc, ['naqd', 'karta', 'click', 'payme', 'usd'])}</div></div>
-          <div class="nas-step"><div class="step-h"><span class="n">3</span>Qachongacha to'laydi?</div>${dueChips(F.due)}</div>`;
+          ${hamkor() ? '' : `<div class="nas-step"><div class="step-h"><span class="n">3</span>Qachongacha to'laydi?</div>${dueChips(F.due)}</div>`}`;
       }
-      body.innerHTML = head + main + `<div class="pay-sum" id="py-sum"></div><div class="small bad" id="py-err" style="margin-top:8px"></div><label class="fld" style="margin-top:10px"><span>Izoh (ixtiyoriy)</span><input class="inp" data-f="note" value="${esc(F.note)}"></label>`;
-      if (F.mode === 'nasiya') bindDue(body, k => { F.due = k; upd() });
+      body.innerHTML = `<div class="pay2"><div class="pay-l">${head}${main}</div><div class="pay-r"><div class="pay-sum" id="py-sum"></div><div class="numpad">${['1', '2', '3', '4', '5', '6', '7', '8', '9', '000', '0', '⌫'].map(k => `<button type="button" tabindex="-1" data-x="k" data-k="${k}">${k}</button>`).join('')}</div><div class="eq-sub" id="py-more"></div></div>
+        <label class="fld pay-n"><span>Izoh (ixtiyoriy)</span><input class="inp" data-f="note" value="${esc(F.note)}"></label></div>`;
+      last = null; pad();
+      if (F.mode === 'nasiya' && !hamkor()) bindDue(body, k => { F.due = k; upd() });
       upd();
       if (matchMedia('(pointer:fine)').matches) setTimeout(() => { const f = $(F.mode === 'full' ? (F.method === 'naqd' ? '[data-f="given"]' : F.method === 'usd' ? '[data-f="usd"]' : '[data-pa="naqd"]') : (client() ? '[data-f="down"]' : '[data-x="client"]'), body); f?.focus() }, 60);
     };
     const check = () => {
       const x = settle(c.total, pays(), rate, Cart.c.clientId); let err = x.error;
+      // summaga shtrix-kod yoki ortiqcha nol tushib qolsa sotilmaydi
+      if (!err && x.change > Math.max(2e6, c.total * 20)) err = `Berilgan summa juda katta: qaytim ${money(x.change)} so'm chiqyapti. Summani tekshiring.`;
       if (F.mode === 'full' && x.debt > 0) err = `To'lov yetmaydi: yana ${money(x.debt)} so'm kerak. Qolganini qarzga yozish uchun «Nasiyaga»ni tanlang.`;
-      if (F.mode === 'nasiya') { if (!client()) err = 'Nasiya uchun mijozni tanlang (1-qadam)'; else if (x.debt <= 0) err = "Hammasi hozir to'lanyapti — bu nasiya emas. «To'liq to'lov»ni tanlang."; else if (!F.due) err = "To'lash muddatini tanlang (3-qadam)"; else if (x.error) err = x.error }
+      if (F.mode === 'nasiya') { if (!client()) err = 'Nasiya uchun mijozni tanlang (1-qadam)'; else if (x.debt <= 0) err = "Hammasi hozir to'lanyapti — bu nasiya emas. «To'liq to'lov»ni tanlang."; else if (!F.due && !hamkor()) err = "To'lash muddatini tanlang (3-qadam)"; else if (x.error) err = x.error }
       return {x, err};
     };
     const upd = () => {
       const {x, err} = check(), cl = client(), bal = cl ? clientBal(cl.id) : 0;
       for (const a of [...ACC_KEYS, 'avans']) { const e = $(`[data-px="${a}"]`, body); if (e && a === 'usd') { const v = num(F.P.usd); e.textContent = v ? '≈ ' + money(Math.round(r2(v) * rate)) : '' } }
       let h;
-      if (F.mode === 'full') h = `<div class="eqn"><div class="eq-row"><span>Jami</span><b>${money(c.total)}</b></div><div class="eq-row"><span>To'landi${F.method === 'usd' ? ` ($${r2(num(F.usd === '' ? usdFull() : F.usd))})` : ''}</span><b>${money(x.paidUzs)}</b></div>${x.change ? `<div class="eq-row total good"><span>= Qaytim (naqd)</span><b>${money(x.change)} so'm</b></div>` : x.debt ? `<div class="eq-row total bad"><span>= Yetmaydi</span><b>${money(x.debt)} so'm</b></div>` : `<div class="eq-row total good"><span>= Qaytim</span><b>0 ✓</b></div>`}</div>`;
-      else h = `<div class="eqn"><div class="eq-row"><span>Jami</span><b>${money(c.total)}</b></div><div class="eq-row minus"><span>− Hozir to'ladi</span><b>${money(x.paidUzs - x.change)}</b></div><div class="eq-row total warn"><span>= Qarzga yoziladi</span><b>${money(Math.max(0, x.debt))} so'm</b></div>
-        <div class="eq-sub">${F.due ? `${I.cal} <b>${esc(longDay(F.due))}</b> gacha to'laydi` : ''}${cl && x.debt > 0 ? `<br>${I.user} ${esc(cl.name)}ning umumiy qarzi: ${money(Math.max(0, bal))} → <b>${money(Math.max(0, bal) + x.debt)} so'm</b>` : ''}</div></div>`;
-      $('#py-sum', body).innerHTML = h; $('#py-err', body).textContent = err || '';
+      if (F.mode === 'full') h = `<div class="eqn"><div class="eq-row"><span>Jami</span><b>${money(c.total)}</b></div><div class="eq-row"><span>To'landi${F.method === 'usd' ? ` ($${r2(num(F.usd === '' ? usdFull() : F.usd))})` : ''}</span><b>${money(x.paidUzs)}</b></div>${x.change ? `<div class="eq-row total good"><span>= Qaytim</span><b>${money(x.change)} so'm</b></div>` : x.debt ? `<div class="eq-row total bad"><span>= Yetmaydi</span><b>${money(x.debt)} so'm</b></div>` : `<div class="eq-row total good"><span>= Qaytim</span><b>0 ✓</b></div>`}</div>`;
+      else h = `<div class="eqn"><div class="eq-row"><span>Jami</span><b>${money(c.total)}</b></div><div class="eq-row minus"><span>− Hozir to'ladi</span><b>${money(x.paidUzs - x.change)}</b></div><div class="eq-row total warn"><span>= Qarzga</span><b>${money(Math.max(0, x.debt))} so'm</b></div></div>`;
+      // tushuntirish raqamlar ostida: yozilayotganda tugmalar joyidan siljimasin
+      const more = F.mode === 'full' ? (x.change && F.method !== 'naqd' ? 'Qaytim naqd so\'mda beriladi' : '') : `${F.due && !hamkor() ? `${I.cal} <b>${esc(longDay(F.due))}</b> gacha to'laydi` : ''}${cl && x.debt > 0 ? `<br>${I.user} ${esc(cl.name)}ning umumiy qarzi: ${money(Math.max(0, bal))} → <b>${money(Math.max(0, bal) + x.debt)} so'm</b>` : ''}`;
+      $('#py-sum', body).innerHTML = h; $('#py-more', body).innerHTML = more; $('#py-err', el).textContent = err || '';
+      // telefonda hisob ekran pastida qolib ketmasin — tugma ustida ham ko'rinadi
+      $('#py-chg', el).innerHTML = F.mode === 'nasiya' ? `Qarzga yoziladi: <b>${money(Math.max(0, x.debt))} so'm</b>` : x.change ? `Qaytim: <b class="good">${money(x.change)} so'm</b>` : x.debt ? `Yetmaydi: <b class="bad">${money(x.debt)} so'm</b>` : '';
       const ok = $('#py-ok', el); ok.disabled = !!err; ok.classList.toggle('nas', F.mode === 'nasiya');
       ok.innerHTML = F.mode === 'nasiya' ? `${I.book} Nasiyaga yozish` : `${I.check} Sotish`;
       const da = $('.down-acc', body); if (da) da.classList.toggle('hide', !(num(F.down) > 0));
@@ -279,23 +294,34 @@ function openPay(mode = 'full'){
     const sell = () => {
       const {x, err} = check(); if (err) { toast(err, 'bad'); haptic(40); return }
       try {
-        const s = createSale({lines: Cart.lines(), discount: Cart.c.discount, clientId: Cart.c.clientId, pays: pays(), due: F.mode === 'nasiya' ? F.due : '', note: F.note.trim()});
+        const s = createSale({lines: Cart.lines(), discount: Cart.c.discount, clientId: Cart.c.clientId, pays: pays(), due: F.mode === 'nasiya' && !hamkor() ? F.due : '', note: F.note.trim()});
         closeModal(mm); Cart.clear(); beep(1318, 90); setTimeout(() => beep(1760, 110), 110); haptic(20);
         openSuccess(s); if (S().autoPrint) setTimeout(() => printSale(s), 400);
       } catch (e) { toast(e.message, 'bad') }
     };
     body.addEventListener('input', e => { const t = e.target; if (t.dataset.f) { F[t.dataset.f] = t.value; upd() } if (t.dataset.pa) { F.P[t.dataset.pa] = t.value; upd() } });
+    body.addEventListener('focusin', e => { if (e.target.matches(SUM)) { last = e.target; pad() } });
+    body.addEventListener('mousedown', e => { if (e.target.closest('.numpad')) e.preventDefault() });
     body.addEventListener('radio', e => { if (e.detail.name === 'down-acc') { F.downAcc = e.detail.v; upd() } });
+    // tezkor summa: maydon belgilab qo'yiladi — keyin raqam terilsa yangidan yoziladi
+    const put = (i, v) => { if (!i) return; i.value = v; if ($('.numpad', body).offsetHeight) { if (Keys.want('touch')) Keys.quiet(i); i.focus(); i.select() } };
     el.addEventListener('click', e => {
       const b = e.target.closest('[data-x]'); if (!b) return; const x = b.dataset.x;
       if (x === 'mode') { F.mode = b.dataset.v; haptic(6); build() }
       if (x === 'method') { F.method = b.dataset.v; haptic(6); build() }
-      if (x === 'bill') { F.given = b.dataset.v; const i = $('[data-f="given"]', body); if (i) i.value = b.dataset.v ? money(b.dataset.v).replace(/\s/g, '') : ''; upd() }
-      if (x === 'down') { F.down = b.dataset.v === '0' ? '' : b.dataset.v; const i = $('[data-f="down"]', body); if (i) i.value = F.down; upd() }
-      if (x === 'client') openClientPicker(id => { Cart.c.clientId = id; Cart.changed(); build() });
+      if (x === 'bill') { F.given = b.dataset.v; put($('[data-f="given"]', body), F.given); upd() }
+      if (x === 'down') { F.down = b.dataset.v === '0' ? '' : b.dataset.v; put($('[data-f="down"]', body), F.down); upd() }
+      if (x === 'k' && cur()) { haptic(4); Keys.type(cur(), b.dataset.k) }
+      if (x === 'client') openClientPicker(id => { Cart.c.clientId = id; Cart.changed() });
       if (x === 'sell') sell();
     });
-    mm.onKey = e => { if (e.key === 'Enter' && !e.target.matches('textarea')) { e.preventDefault(); sell() } };
+    mm.onKey = e => {
+      if (e.key === 'Enter' && !e.target.matches('textarea')) { e.preventDefault(); return sell() }
+      const k = {Backspace: '⌫', '.': ','}[e.key] || e.key; if (/^[\d,⌫]$/.test(k) && cur() && !e.ctrlKey && !e.altKey) { e.preventDefault(); Keys.type(cur(), k) }
+    };
+    mm.snap = () => { const f = cur(), v = f?.value; return () => { if (f?.isConnected && f.value !== v) { f.value = v; f.dispatchEvent(new Event('input', {bubbles: true})) } } };
+    mm.onScan = handleCode;   // yana mahsulot skanerlansa shu chekka qo'shiladi
+    mm.onCart = () => { c = Cart.calc(); if (c.lines.length) build(); else closeModal(mm) };
     build();
   }});
   return m;
@@ -304,31 +330,54 @@ function openSuccess(s){
   const c = Store.get('dk_clients', s.clientId);
   const tgLine = () => {
     if (!c) return ''; const cur = Store.get('dk_sales', s.id) || s, m = cur.sms, n = cur.notify, out = [];
-    if (Sms.auto() && S().smsReceipt) out.push(!c.phone ? `<span class="pill">Mijozning telefoni yo'q — SMS ketmadi</span>` : m?.status === 'sent' ? `<span class="pill good">${I.msg} SMS ${esc(fmtPhone(c.phone))} raqamiga yuborildi</span>` : m?.status === 'failed' ? `<span class="pill bad">SMS ketmadi: ${esc(m.error || '')}</span>` : `<span class="pill info">${I.clock} SMS yuborilmoqda…</span>`);
+    if (m || Sms.wants(cur)) out.push(smsPill(m || {status: 'pending'}));
     if (n && c.tgChatId) out.push(n.status === 'sent' ? `<span class="pill good">${I.send} Telegram</span>` : n.status === 'failed' ? `<span class="pill bad">Telegram: ${esc(n.error || '')}</span>` : `<span class="pill info">${I.clock} Telegram…</span>`);
     return out.join(' ');
   };
-  const m = openModal(`<div class="mb"><div class="success"><svg viewBox="0 0 84 84" aria-hidden="true"><circle class="ring" cx="42" cy="42" r="38"/><path class="ck" d="M25 43l11 11 23-24"/></svg><h2>${s.debt ? 'Nasiyaga sotildi' : 'Sotildi!'}</h2><div class="muted">Chek №${s.no} · ${som(s.total)}</div>
+  const m = openModal(`<div class="mb"><div class="success"><svg viewBox="0 0 84 84" aria-hidden="true"><circle class="ring" cx="42" cy="42" r="38"/><path class="ck" d="M25 43l11 11 23-24"/></svg><h2>${s.debt ? 'Nasiyaga sotildi' : 'Sotildi!'}</h2><div class="muted">Chek №${noOf(s)} · ${som(s.total)}</div>
     ${s.change ? `<div class="pay-total" style="padding:8px 0 0"><div class="k">Qaytim</div><div class="v good">${money(s.change)}</div></div>` : ''}${s.debt ? `<div class="nas-done">${I.book}<div><b>Qarzga yozildi: ${som(s.debt)}</b><span>${esc(c?.name || '')}${s.due ? ' · ' + esc(longDay(s.due)) + ' gacha to\'laydi' : ''}</span></div></div>` : ''}
     <div id="sc-tg" style="margin-top:8px">${tgLine()}</div></div>
-    ${c?.phone && !Sms.auto() && S().smsMode === 'manual' && S().smsReceipt ? `<a class="btn good lg block sms-big" href="${smsHref(c.phone, smsSaleText(s))}">${I.msg} Mijozga SMS yuborish <small>${esc(fmtPhone(c.phone))}</small></a>` : ''}
+    ${c?.phone && Sms.cfg().mode === 'manual' && S().smsReceipt && !partyOf(c.id) ? `<${Sms.can() ? `button data-act="sale-sms" data-id="${s.id}"` : `a href="${smsHref(c.phone, smsSaleText(s))}"`} class="btn good lg block sms-big">${I.msg} Mijozga SMS yuborish <small>${esc(fmtPhone(c.phone))}</small></${Sms.can() ? 'button' : 'a'}>` : ''}
     <div class="receipt-wrap">${receiptHTML(s, true)}</div></div>
     <div class="mf"><button class="btn" data-act="sale-print" data-id="${s.id}">${I.printer} Chek</button><button class="btn pri lg" data-act="close" id="sc-new">${I.cart} Yangi sotuv</button></div>`, {cls: 'sm', onMount: el => setTimeout(() => $('#sc-new', el)?.focus(), 80)});
   const t = setInterval(() => { const e = $('#sc-tg', m.el); if (!e) return clearInterval(t); const h = tgLine(); if (e._h !== h) { e.innerHTML = h; e._h = h } }, 700);
+  m.onScan = code => { closeModal(m); Scan.on(code) };
   m.onClose = () => { clearInterval(t); setTimeout(() => { if (state.view === 'kassa' && matchMedia('(pointer:fine)').matches) $('#pos-q')?.focus() }, 200) };
 }
 
 /* ===================== kamera skaneri ===================== */
+// Shtrix-kod o'quvchi: brauzernikisi bo'lsa o'sha, bo'lmasa (Windows, iPhone, Android ilova) o'zimizdagi zxing — internetsiz ham ishlaydi
+const Reader = {
+  F: {ean_13: 'EAN13', ean_8: 'EAN8', code_128: 'Code128', code_39: 'Code39', upc_a: 'UPCA', upc_e: 'UPCE', itf: 'ITF', qr_code: 'QRCode'},
+  async get(){
+    if ('BarcodeDetector' in window) try {
+      const has = await BarcodeDetector.getSupportedFormats(), f = Object.keys(this.F).filter(x => has.includes(x));
+      if (has.includes('ean_13')) { const d = new BarcodeDetector({formats: f}); return async v => (await d.detect(v))[0]?.rawValue }
+    } catch (e) { console.warn(e) }
+    if (!window.ZXingWASM) await new Promise((ok, no) => { const s = document.createElement('script'); s.src = 'lib/zxing/reader.js'; s.onload = ok; s.onerror = () => { s.remove(); no(new Error("o'quvchi yuklanmadi, internetni tekshiring")) }; document.head.appendChild(s) });
+    await ZXingWASM.prepareZXingModule({overrides: {locateFile: f => new URL('lib/zxing/' + f, location.href).href}, fireImmediately: true});
+    const cv = document.createElement('canvas'), cx = cv.getContext('2d', {willReadFrequently: true}), formats = Object.values(this.F);
+    return async v => {
+      const k = Math.min(1, 1280 / v.videoWidth); cv.width = v.videoWidth * k; cv.height = v.videoHeight * k; cx.drawImage(v, 0, 0, cv.width, cv.height);
+      return (await ZXingWASM.readBarcodes(cx.getImageData(0, 0, cv.width, cv.height), {formats, tryHarder: true, maxNumberOfSymbols: 1}))[0]?.text;
+    };
+  },
+};
 async function openScanner(cb){
-  if (!('BarcodeDetector' in window) || !navigator.mediaDevices?.getUserMedia) return toast("Bu brauzerda kamera skaneri yo'q. USB skaner yoki qo'lda kiriting (Chrome/Android'da ishlaydi).", 'warn');
-  let stream = null, alive = true, det;
+  if (!navigator.mediaDevices?.getUserMedia) return toast("Bu yerda kamera ishlamaydi. USB skaner bilan yoki qo'lda kiriting.", 'warn');
+  let stream = null, alive = true;
+  const stop = () => { alive = false; stream?.getTracks().forEach(t => t.stop()) };
   const m = openModal(`<div class="mh"><h3>Shtrix-kodni skanerlash</h3><button class="icon-btn" data-act="close">${I.x}</button></div><div class="mb"><video class="scan-video" playsinline muted></video><p class="help" style="text-align:center">Kamerani shtrix-kodga qarating</p></div>`, {cls: 'sm'});
-  m.onClose = () => { alive = false; stream?.getTracks().forEach(t => t.stop()) };
-  try { det = new BarcodeDetector({formats: ['ean_13', 'ean_8', 'code_128', 'code_39', 'upc_a', 'upc_e', 'itf', 'qr_code']}) } catch { det = new BarcodeDetector() }
-  try { stream = await navigator.mediaDevices.getUserMedia({video: {facingMode: 'environment'}}) } catch (e) { closeModal(m); return toast('Kameraga ruxsat berilmadi', 'bad') }
-  if (!alive) { stream.getTracks().forEach(t => t.stop()); return }
+  m.onClose = stop; const fail = t => { closeModal(m); toast(t, 'bad') };
+  try { stream = await navigator.mediaDevices.getUserMedia({video: {facingMode: 'environment', width: {ideal: 1280}, height: {ideal: 720}}}) }
+  catch (e) { return fail(e.name === 'NotFoundError' ? 'Kamera topilmadi' : e.name === 'NotReadableError' ? 'Kamera boshqa dasturda ochiq turibdi' : 'Kameraga ruxsat berilmadi') }
+  if (!alive) return stop();
   const v = $('video', m.el); v.srcObject = stream; await v.play().catch(() => {});
-  const loop = async () => { if (!alive) return; try { const r = await det.detect(v); if (r[0]?.rawValue) { beep(1046, 60); closeModal(m); cb(r[0].rawValue); return } } catch {} setTimeout(loop, 160) };
+  let read; try { read = await Reader.get() } catch (e) { return alive && fail('Kamera skaneri ochilmadi: ' + e.message) }
+  const loop = async () => {
+    if (!alive) return; let r = ''; if (v.videoWidth) try { r = await read(v) } catch (e) { console.warn(e) }
+    if (!alive) return; if (r) { beep(1046, 60); closeModal(m); return cb(r) } setTimeout(loop, 120);
+  };
   loop();
 }
 

@@ -3,24 +3,25 @@
    boot.js — chizish, hodisalar, klaviatura/skaner, yangilanish, ishga tushirish
    ===================================================================== */
 function render(){
-  Bot.syncPolling();
   const app = $('#app');
   const wait = state.splashUntil - Date.now();
   if (wait > 0) { setTimeout(scheduleRender, wait + 20); return }
   if (!Store.ready) { if (state.screen !== 'splash') { app.innerHTML = splashHTML('Yuklanmoqda…'); state.screen = 'splash' } return }
+  if (Lock.on) { paintAuth(); return }   // qulf ostidagi ekran o'zgarmaydi
   runMigrations();
-  const emps = Store.all('dk_employees');
+  const emps = Store.all('dk_employees'), h = IDB.off && !state.memOk && !emps.length ? memOffHTML() : Sync.hold ? cloudWaitHTML() : '';
+  if (h) { if (state.screen !== 'loading' || app._lh !== h) { app.innerHTML = h; app._lh = h } state.screen = 'loading'; return }
   if (!emps.length) {
-    if (Store.mode === 'cloud' && !Store.synced.has('dk_employees')) { const h = cloudWaitHTML(); if (app.dataset.lh !== h) { app.innerHTML = h; app.dataset.lh = h } state.screen = 'loading'; return }
     if (state.screen !== 'setup') { state.screen = 'setup'; app.innerHTML = authShell(); $('#auth-body').innerHTML = setupHTML(); bindSetup() }
     return;
   }
-  if (!Session.user) { if (state.screen !== 'login' || !$('#auth-body')) { app.innerHTML = authShell(); state.screen = 'login' } $('#auth-body').innerHTML = loginHTML(); if (state.loginEmp && Sec.lockLeft(state.loginEmp)) setTimeout(scheduleRender, 1000); return }
+  if (!Session.user) { if (state.screen !== 'login' || !$('#auth-body')) { app.innerHTML = authShell(); state.screen = 'login' } paintAuth(); return }
   const nav = navFor();
   if (!Session.can(state.view) || !TITLES[state.view]) state.view = nav[0].id;
   if (state.screen !== 'shell' || state.shellFor !== Session.id + Session.user.role) { state.screen = 'shell'; state.shellFor = Session.id + Session.user.role; app.innerHTML = shellHTML(); $('#view')._view = null }
   renderChrome(); renderView(); renderLiveModals();
 }
+function paintAuth(){ $('#auth-body').innerHTML = loginHTML(); if (state.loginEmp && Sec.lockLeft(state.loginEmp)) setTimeout(scheduleRender, 1000) }
 const TW = new Map(), TWF = {money, som, usd, shortNum};
 function runTweens(root){
   for (const el of $$('[data-tw]', root)) {
@@ -29,8 +30,9 @@ function runTweens(root){
   }
 }
 function renderView(){
-  const v = $('#view'); if (!v) return;
-  const ae = document.activeElement, aid = ae && ae.id && v.contains(ae) ? ae.id : null;
+  const v = $('#view'); if (!v || !Session.user) return;
+  // qayta chizilganda yozuv kursori o'z maydonida qoladi (id yoki sozlama kaliti bo'yicha)
+  const ae = document.activeElement, dk = ae && ['set', 'bind'].find(k => ae.dataset[k]), aid = ae && v.contains(ae) ? (ae.id ? '#' + ae.id : dk ? `[data-${dk}="${ae.dataset[dk]}"]` : null) : null, av = aid && ae.value;
   let sel = null; try { if (aid && ae.selectionStart != null) sel = [ae.selectionStart, ae.selectionEnd] } catch {}
   const fn = VIEWS[state.view] || VIEWS.bosh;
   let html; try { html = hintHTML(state.view) + fn() } catch (e) { console.error(e); html = `<div class="banner bad">${I.alert}<div>Bo'limni ko'rsatishda xato: ${esc(e.message)}</div></div>` }
@@ -38,8 +40,8 @@ function renderView(){
   if (v._h !== key) {
     const fresh = v._view !== state.view;
     v.innerHTML = html; v._h = key;
-    if (fresh) { v._view = state.view; v.classList.remove('enter'); void v.offsetWidth; v.classList.add('enter'); MOUNT[state.view]?.(v) }
-    if (aid) { const el = document.getElementById(aid); if (el) { el.focus(); if (sel) try { el.setSelectionRange(...sel) } catch {} } }
+    if (fresh) { v._view = state.view; v.classList.remove('enter'); void v.offsetWidth; v.classList.add('enter'); clearTimeout(v._en); v._en = setTimeout(() => v.classList.remove('enter'), 1300); MOUNT[state.view]?.(v) }
+    if (aid) { const el = $(aid, v); if (el) { if (el.matches('input:not([type=checkbox]),textarea') && el.value !== av) el.value = av; el.focus(); if (sel) try { el.setSelectionRange(...sel) } catch {} } }
     runTweens(v);
   }
   PATCH[state.view]?.(v);
@@ -49,7 +51,7 @@ function go(view){
   else if (view === 'ombor') state.of.low = false;
   if (view === 'nasiya-sup') { state.nf = 'yetkazib'; view = 'nasiya' } else if (view === 'nasiya') state.nf = 'mijoz';
   if (!Session.can(view)) return;
-  state.view = view; LS.set('view', view); while (modals.length) closeModal(); window.scrollTo(0, 0); render();
+  state.view = view; state.dq = ''; LS.set('view', view); while (modals.length) closeModal(); window.scrollTo(0, 0); render();
 }
 function openMenu(){
   const bot = bottomNav(), extra = navFor().filter(n => !bot.includes(n.id)), bd = badges();
@@ -57,16 +59,19 @@ function openMenu(){
   <div class="mb" style="padding-bottom:0"><div class="emp-btn" style="cursor:default"><div class="av">${esc(initials(Session.user.name))}</div><div style="flex:1"><div class="row-t">${esc(Session.user.name)}</div><div class="small muted">${esc(roleName(Session.user.role))}</div></div><button class="icon-btn" data-act="theme" aria-label="Mavzu">${I.sun}</button><button class="icon-btn" data-act="lock" aria-label="Qulflash">${I.lock}</button></div></div>
   <div class="mb menu-list">${extra.map(n => `<button class="menu-it" data-nav="${n.id}"><span class="mi-ic">${I[n.icon]}</span><span class="mi-t"><b>${n.label}</b><small>${n.desc}</small></span>${bd[n.id] ? `<b class="badge">${bd[n.id]}</b>` : I.right}</button>`).join('')}<button class="menu-it" data-act="logout"><span class="mi-ic">${I.logout}</span><span class="mi-t"><b>Chiqish</b><small>boshqa hodim kirishi uchun</small></span></button></div>`, {cls: 'sm'});
 }
-// harakatsizlikdan keyin avtomatik qulf
-const Idle = {last: Date.now(), touch(){ this.last = Date.now() }, check(){ const mins = +S().autoLock; if (!mins || !Session.user || state.screen !== 'shell') return; if (Date.now() - this.last > mins * 60000) lockNow('auto') }};
-function lockNow(why = 'qo\'lda'){
-  const u = Session.user; if (!u) return;
-  while (modals.length) closeModal();
-  logEv('kirish', `${u.name}: dastur qulflandi (${why === 'auto' ? 'harakatsizlik' : why === 'pin' ? "noto'g'ri PIN" : 'qo\'lda'})`);
-  Session.set(null); state.loginEmp = u.id; state.relock = u.id; state.pin = ''; state.screen = ''; render();
+// zaxira faylini tanlash (JSON), PASO Do'kon fayli ekanini tekshirish
+function pickBackup(fn){
+  const i = document.createElement('input'); i.type = 'file'; i.accept = '.json,application/json';
+  i.onchange = async () => { try { let d; try { d = JSON.parse(await i.files[0].text()) } catch { throw new Error("fayl buzilgan yoki zaxira fayli emas") } if (d?.app !== 'PASO-DOKON') throw new Error("PASO Do'kon zaxira fayli emas"); await fn(d) } catch (e) { toast('Xato: ' + e.message, 'bad') } }; i.click();
+}
+function openExit(){
+  openModal(`<div class="mh"><h2>Dasturdan chiqish</h2><button class="icon-btn" data-act="close" aria-label="Yopish">${I.x}</button></div><div class="mb menu-list">
+    <button class="menu-it" data-act="win-min"><span class="mi-ic">${I.down}</span><span class="mi-t"><b>Oynani yig'ish</b><small>Dastur ochiq turadi, kompyuter ekrani ko'rinadi</small></span></button>
+    <button class="menu-it" data-act="win-full"><span class="mi-ic">${I.grid}</span><span class="mi-t"><b>${Host.inf.full ? 'Oddiy oyna qilish' : "To'liq ekran qilish"}</b><small>${Host.inf.full ? "Yonida boshqa dasturlar ham ko'rinadi (F11)" : 'Butun ekranni egallaydi (F11)'}</small></span></button>
+    <button class="menu-it" data-act="win-close"><span class="mi-ic">${I.power}</span><span class="mi-t"><b>Dasturni yopish</b><small>Yozuvlar saqlangan, hech narsa yo'qolmaydi</small></span></button></div>`, {cls: 'sm'});
 }
 const canCash = () => Session.isAdmin() || !S().cashAdmin;
-function setTheme(t){ document.documentElement.dataset.theme = t; LS.set('theme', t); const m = $('meta[name="theme-color"]'); if (m) m.content = t === 'light' ? '#f6f3ee' : '#111111' }
+function setTheme(t){ document.documentElement.dataset.theme = t; LS.set('theme', t); const m = $('meta[name="theme-color"]'); if (m) m.content = t === 'light' ? '#f6f3ee' : '#111111'; if (Host.kind === 'android') Host.call('set', {k: 'dark', v: t !== 'light'}).catch(() => {}) }
 
 /* ===================== amallar (event delegation) ===================== */
 Object.assign(ACT, {
@@ -87,7 +92,10 @@ Object.assign(ACT, {
   pin: el => pinKey(el.dataset.k),
   'pin-del': () => { state.pin = state.pin.slice(0, -1); render() },
   'hide-local': () => { LS.set('hide_local', '1'); renderChrome() },
-  'sync-info': () => { if (Session.isAdmin()) go('sozlamalar'); else toast(Store.mode === 'cloud' ? (navigator.onLine ? 'Server bilan ishlayapti' : "Offline: ma'lumotlar qurilmada saqlanmoqda, internet qaytganda yuboriladi") : 'Lokal rejim: faqat shu qurilmada') },
+  'sync-info': () => { if (Session.isAdmin()) go('sozlamalar'); else toast(Sync.on ? (navigator.onLine ? 'Server bilan ishlayapti' : "Internet yo'q: yozuvlar shu qurilmada saqlanmoqda, internet qaytganda yuboriladi") : 'Yozuvlar faqat shu qurilmada saqlanadi') },
+  kbd: () => { LS.set('kbd', 'doim'); toast('Ekran klaviaturasi yoqildi: yozish uchun maydonni bosing', 'good') },
+  'kbd-set': el => { LS.set('kbd', el.dataset.v); Keys.hide(); renderView(); toast('Saqlandi') },
+  'mem-ok': () => { state.memOk = true; state.screen = ''; render() },
   rate: () => { if (!Session.isAdmin()) return toast('Kursni administrator o\'zgartiradi'); openRate() },
   copy: el => copyText(el.dataset.text),
   // sotuvlar
@@ -99,15 +107,12 @@ Object.assign(ACT, {
     if (!c?.tgChatId) return toast("Mijoz Telegramga ulanmagan — mijoz oynasidagi havolani yuboring", 'warn');
     try { await Bot.send(c.tgChatId, receiptText(s)); Store.save('dk_sales', {id: s.id, notify: {status: 'sent', at: Date.now()}}); toast('Yuborildi', 'good') } catch (e) { toast('Yuborilmadi: ' + e.message, 'bad') }
   },
-  'sale-sms': async el => { const s = Store.get('dk_sales', el.dataset.id), c = s && Store.get('dk_clients', s.clientId); if (!c?.phone) return toast("Mijozning telefoni yo'q", 'bad'); toast('SMS yuborilmoqda…'); await Sms.resend(s.id); const r = Store.get('dk_sales', s.id).sms; toast(r?.status === 'sent' ? 'SMS yuborildi ✓' : 'SMS ketmadi: ' + (r?.error || 'internet yo\'q, keyin yuboriladi'), r?.status === 'sent' ? 'good' : 'warn') },
-  'remind-sms': async el => { const c = Store.get('dk_clients', el.dataset.id); try { await Sms.send(c.phone, smsRemindText(c)); toast('SMS eslatma yuborildi ✓', 'good') } catch (e) { toast('SMS ketmadi: ' + e.message, 'bad') } },
-  'sms-test': openSmsTest,
-  'sale-return': async el => { const s = Store.get('dk_sales', el.dataset.id); if (!s) return; if (!Session.isAdmin() && S().retAdmin && !await confirmPin(`Chek №${s.no} bo'yicha qaytarish`, {admin: true, sub: "Pul yoki qarz qaytariladi — administrator ruxsati kerak"})) return; openReturn(s) },
+  'sale-return': async el => { const s = Store.get('dk_sales', el.dataset.id); if (!s) return; if (!Session.isAdmin() && S().retAdmin && !await confirmPin(`Chek №${noOf(s)} bo'yicha qaytarish`, {admin: true, sub: "Pul yoki qarz qaytariladi — administrator ruxsati kerak"})) return; openReturn(s) },
   'sale-del': async el => {
     const s = Store.get('dk_sales', el.dataset.id); if (!s) return;
-    if (!await confirmPin(`Chek №${s.no} (${money(s.total)} so'm) bekor qilinsin`, {sub: "Mahsulotlar omborga qaytadi, kassa va mijoz qarzi qayta hisoblanadi. Jurnalga yoziladi."})) return;
+    if (!await confirmPin(`Chek №${noOf(s)} (${money(s.total)} so'm) bekor qilinsin`, {sub: "Mahsulotlar omborga qaytadi, kassa va mijoz qarzi qayta hisoblanadi. Jurnalga yoziladi."})) return;
     for (const r of derive().rets.filter(r => r.saleId === s.id)) Store.remove('dk_returns', r.id);
-    Store.remove('dk_sales', s.id); logEv('ochirish', `Chek №${s.no} bekor qilindi: ${som(s.total)}${s.clientId ? ' · ' + clientName(s.clientId) : ''}`, s.id); closeModal(); toast('Chek bekor qilindi');
+    Store.remove('dk_sales', s.id); Sms.cancel(s.id); logEv('ochirish', `Chek №${noOf(s)} bekor qilindi: ${som(s.total)}${s.clientId ? ' · ' + clientName(s.clientId) : ''}`, s.id); closeModal(); toast('Chek bekor qilindi');
   },
   stab: el => { state.stab = el.dataset.k; renderView() },
   'sf-clear': () => { Object.assign(state.sf, {q: '', from: '', to: '', acc: '', emp: '', limit: 80}); renderView() },
@@ -117,18 +122,18 @@ Object.assign(ACT, {
   'client-new': () => openClientForm(),
   'client-open': el => openModal('', {live: () => clientDetailHTML(el.dataset.id)}),
   'client-edit': el => openClientForm(Store.get('dk_clients', el.dataset.id)),
-  'client-del': async el => { const c = Store.get('dk_clients', el.dataset.id); if (clientBal(c.id) > 0) return toast("Qarzi bor mijozni o'chirib bo'lmaydi", 'bad'); if (await confirmPin(`${c.name} o'chirilsin`, {sub: 'Sotuvlari tarixda qoladi.'})) { Store.remove('dk_clients', c.id); logEv('ochirish', `Mijoz o'chirildi: ${c.name}`, c.id); closeModal(); toast("O'chirildi") } },
+  'client-del': async el => { const c = Store.get('dk_clients', el.dataset.id), b = clientBal(c.id); if (partyOf(c.id)) return toast(`${c.name} o'chirilmaydi: uning ilovasi shu hisobga ulangan`, 'warn'); if (b) return toast(b > 0 ? "Qarzi bor mijozni o'chirib bo'lmaydi" : `Mijozning ${som(-b)} avansi bor — avval qaytaring yoki ishlating`, 'bad'); if (await confirmPin(`${c.name} o'chirilsin`, {sub: 'Sotuvlari tarixda qoladi.'})) { Store.remove('dk_clients', c.id); logEv('ochirish', `Mijoz o'chirildi: ${c.name}`, c.id); closeModal(); toast("O'chirildi") } },
   'client-unlink': el => Store.save('dk_clients', {id: el.dataset.id, tgChatId: null, tgUser: ''}),
   'sell-to': el => { Cart.c.clientId = el.dataset.id; Cart.persist(); go('kassa') },
   'pay-client': el => openDebtPay('client', el.dataset.id),
-  'remind-tg': async el => { const c = Store.get('dk_clients', el.dataset.id), b = clientBal(c.id), open = debtAging(c.id); try { await Bot.send(c.tgChatId, `🔔 ${S().shop}\n${c.name}, qarzingiz: ${som(b)}${open.length ? '\n\n' + open.map(o => `• chek №${o.sale.no} (${fmtDate(o.sale.at)}): ${money(o.left)}${o.due ? ' — muddat ' + fmtDate(keyToDate(o.due).getTime()) : ''}`).join('\n') : ''}\n\n☎ ${S().phone}`); toast('Eslatma yuborildi', 'good') } catch (e) { toast('Yuborilmadi: ' + e.message, 'bad') } },
+  'remind-tg': async el => { const c = Store.get('dk_clients', el.dataset.id), b = clientBal(c.id), open = debtAging(c.id); try { await Bot.send(c.tgChatId, `🔔 ${S().shop}\n${c.name}, qarzingiz: ${som(b)}${open.length ? '\n\n' + open.map(o => `• chek №${noOf(o.sale)} (${fmtDate(o.sale.at)}): ${money(o.left)}${o.due ? ' — muddat ' + fmtDate(keyToDate(o.due).getTime()) : ''}`).join('\n') : ''}\n\n☎ ${S().phone}`); toast('Eslatma yuborildi', 'good') } catch (e) { toast('Yuborilmadi: ' + e.message, 'bad') } },
   'dp-del': async el => { const d = Store.get('dk_debtpay', el.dataset.id); if (!d) return; if (await confirmPin(`${fmtCur(d.amount, accCur(d.acc))} to'lov o'chirilsin`, {sub: `${d.kind === 'client' ? clientName(d.partyId) : supName(d.partyId)} · ${fmtDT(d.at)}. Qarz qayta ko'payadi.`})) { Store.remove('dk_debtpay', d.id); logEv('ochirish', `To'lov o'chirildi: ${fmtCur(d.amount, accCur(d.acc))} · ${d.kind === 'client' ? clientName(d.partyId) : supName(d.partyId)}`, d.id) } },
   nf: el => { state.nf = el.dataset.k; renderView() },
   // ombor
   'of-cat': el => { state.of.cat = el.dataset.k; renderView() },
   'of-low': () => { state.of.low = !state.of.low; renderView() },
   'prod-new': () => openProductForm(),
-  'prod-open': el => { if (Store.get('dk_products', el.dataset.id)) openModal('', {live: () => prodDetailHTML(el.dataset.id)}) },
+  'prod-open': el => { if (Store.get('dk_products', el.dataset.id)) return openModal('', {live: () => prodDetailHTML(el.dataset.id)}) },
   'prod-edit': el => openProductForm(Store.get('dk_products', el.dataset.id)),
   'prod-writeoff': el => openWriteoff(Store.get('dk_products', el.dataset.id)),
   'prod-count': el => openCount(Store.get('dk_products', el.dataset.id)),
@@ -142,12 +147,12 @@ Object.assign(ACT, {
   'purchase-new': el => { if (!Session.can('kirim')) return; openPurchase({supplierId: el.dataset.sup || '', lines: el.dataset.pid ? [{pid: el.dataset.pid, qty: ''}] : []}) },
   'purchase-low': () => { const D = derive(); openPurchase({lines: D.low.map(p => ({pid: p.id, qty: String(Math.max(fracUnit(p.unit) ? 1 : 1, q3(minOf(p) * 2 - D.stockOf(p.id)))).replace('.', ',')}))}) },
   'pur-open': el => { if (Store.get('dk_purchases', el.dataset.id)) openModal('', {live: () => purDetailHTML(el.dataset.id)}) },
-  'pur-del': async el => { const p = Store.get('dk_purchases', el.dataset.id); if (await confirmPin(`Kirim №${p.no} o'chirilsin`, {sub: "Mahsulot qoldig'i, tannarx va ta'minotchi qarzi qayta hisoblanadi."})) { Store.remove('dk_purchases', p.id); logEv('ochirish', `Kirim №${p.no} o'chirildi: ${fmtCur(p.total, p.cur)}`, p.id); closeModal(); toast("O'chirildi") } },
+  'pur-del': async el => { const p = Store.get('dk_purchases', el.dataset.id); if (await confirmPin(`Kirim №${noOf(p)} o'chirilsin`, {sub: "Mahsulot qoldig'i, tannarx va ta'minotchi qarzi qayta hisoblanadi."})) { Store.remove('dk_purchases', p.id); logEv('ochirish', `Kirim №${noOf(p)} o'chirildi: ${fmtCur(p.total, p.cur)}`, p.id); closeModal(); toast("O'chirildi") } },
   // ta'minotchilar
   'sup-new': () => openSupplierForm(),
   'sup-open': el => openModal('', {live: () => supDetailHTML(el.dataset.id)}),
   'sup-edit': el => openSupplierForm(Store.get('dk_suppliers', el.dataset.id)),
-  'sup-del': async el => { const s = Store.get('dk_suppliers', el.dataset.id), b = supBal(s.id); if (b.UZS > 0 || b.USD > 0) return toast("Qarzimiz bor ta'minotchini o'chirib bo'lmaydi", 'bad'); if (await confirmPin(`${s.name} o'chirilsin`)) { Store.remove('dk_suppliers', s.id); logEv('ochirish', `Ta'minotchi o'chirildi: ${s.name}`, s.id); closeModal(); toast("O'chirildi") } },
+  'sup-del': async el => { const s = Store.get('dk_suppliers', el.dataset.id), b = supBal(s.id); if (b.UZS || b.USD) return toast(b.UZS > 0 || b.USD > 0 ? "Qarzimiz bor ta'minotchini o'chirib bo'lmaydi" : "Ta'minotchida oldindan to'langan pulimiz bor — hisob yopilmaguncha o'chirib bo'lmaydi", 'bad'); if (await confirmPin(`${s.name} o'chirilsin`)) { Store.remove('dk_suppliers', s.id); logEv('ochirish', `Ta'minotchi o'chirildi: ${s.name}`, s.id); closeModal(); toast("O'chirildi") } },
   'pay-sup': el => openDebtPay('supplier', el.dataset.id),
   // pul
   'cash-op': el => { if (!canCash()) return toast("Kassa amallarini administrator bajaradi", 'warn'); openCashOp(el.dataset.k) },
@@ -172,19 +177,32 @@ Object.assign(ACT, {
   'cat-del': el => { const k = el.dataset.k; saveSettings({[k]: (S()[k] || []).filter(x => x !== el.dataset.v)}) },
   'bot-connect': () => botConnect(state.botTok),
   'bot-remove': async () => { if (await confirmBox('Bot uzilsinmi?', {ok: 'Uzish', danger: true, sub: 'Mijozlarga avtomatik xabarlar to\'xtaydi.'})) { saveSettings({botToken: '', botUsername: ''}); Bot.tick(); toast('Bot uzildi') } },
-  'fb-connect': openFbConnect,
-  'fb-link': async () => { if (!await confirmPin('Ulanish havolasini olish', {sub: "Bu havola bilan boshqa qurilma do'kon ma'lumotlariga kira oladi — faqat ishonchli hodimga bering."})) return; const cfg = getFbConfig(), k = LS.get('shop_key'); logEv('server', 'Ulanish havolasi olindi'); copyText(location.origin + location.pathname + '#fb=' + btoa(unescape(encodeURIComponent(JSON.stringify(cfg)))) + (k ? '&k=' + k : '')) },
-  'fb-migrate': async () => { const n = await Migrate.run(); toast(n ? `${n} ta yozuv serverga yuklandi` : "Yuklanadigan yangi lokal yozuv yo'q", 'good') },
-  'fb-forget': () => { LS.del('fb_config'); location.reload() },
-  'fb-disconnect': async () => { if (await confirmPin('Serverdan uzilsin', {sub: "Serverdagi ma'lumotlar o'chmaydi. Bu qurilma lokal rejimga o'tadi."})) { logEv('server', 'Server uzildi'); LS.del('fb_config'); LS.set('force_local', '1'); location.reload() } },
+  'srv-connect': openConnect,
+  'srv-forget': async () => { await Sync.disconnect(); reopen() },
+  'srv-off': async () => { if (!await confirmPin('Serverdan uzilsin', {admin: true, sub: "Yozuvlar shu qurilmada ham, serverda ham qoladi. Lekin yangi sotuvlar boshqa qurilmalarga ko'rinmaydi."})) return; logEv('server', 'Server uzildi'); await sleep(300); await Sync.disconnect(); reopen() },
+  'fb-link': async () => { if (!await confirmPin('Ulanish havolasini olish', {sub: "Bu havola bilan boshqa qurilma do'kon ma'lumotlariga kira oladi — faqat ishonchli hodimga bering."})) return; const cfg = Sync.to.cfg, k = LS.get('shop_key'); logEv('server', 'Ulanish havolasi olindi'); copyText(location.origin + location.pathname + '#fb=' + btoa(unescape(encodeURIComponent(JSON.stringify(cfg)))) + (k ? '&k=' + k : '')) },
   'bk-download': () => Backup.download(),
-  'bk-import': () => { const i = document.createElement('input'); i.type = 'file'; i.accept = '.json,application/json'; i.onchange = async () => { try { const d = JSON.parse(await i.files[0].text()); if (d.app !== 'PASO-DOKON') throw new Error("PASO Do'kon zaxira fayli emas"); if (await confirmPin(`${Backup.count(d)} ta yozuvli zaxiradan tiklash`)) { const n = Backup.restore(d); logEv('zaxira', `Fayldan tiklandi: ${n} ta yozuv`); toast(`${n} ta yozuv tiklandi`, 'good') } } catch (e) { toast('Xato: ' + e.message, 'bad') } }; i.click() },
+  'bk-import': () => pickBackup(async d => { if (await confirmPin(`${Backup.count(d)} ta yozuvli zaxiradan tiklash`)) { const n = Backup.restore(d); logEv('zaxira', `Fayldan tiklandi: ${n} ta yozuv`); toast(`${n} ta yozuv tiklandi`, 'good') } }),
+  // yangi qurilma: hali yozuv yo'q, shuning uchun PIN so'ralmaydi
+  'setup-file': () => pickBackup(d => { if (state.screen !== 'setup') return; if (!d.data?.dk_employees?.some(e => !e.deleted && e.active !== false)) throw new Error("bu faylda hodimlar yo'q"); const n = Backup.restore(d); toast(`${n} ta yozuv ko'chirildi. Ismingizni tanlab, o'sha PIN bilan kiring`, 'good'); state.screen = ''; render() }),
   'bk-list': openSnapshots,
   'log-open': openLog,
   'upd-check': () => Upd.check(true),
   'upd-apply': () => Upd.apply(),
+  'upd-shell': () => Host.call('open', {url: Upd.shellUrl}),
+  'win-exit': openExit,
+  'win-min': () => { closeModal(); Host.call('min') },
+  'win-full': async () => { closeModal(); await Host.set('full', !Host.inf.full); if (state.view === 'sozlamalar') renderView() },
+  'win-close': () => Host.call('exit'),
+  'win-zoom': async el => { await Host.set('zoom', +el.dataset.v); renderView() },
+  'prn-w': el => { LS.set('prn_w', el.dataset.v); renderView() },
+  'prn-e': el => { Printer.shift(el.dataset.k, +el.dataset.v); renderView() },
+  'prn-test': () => printDoc(testReceiptHTML()),
 });
 Object.assign(CHG, {
+  prn: t => LS.set('prn_name', t.value),
+  'win-full': t => Host.set('full', t.checked),
+  'win-auto': t => Host.set('auto', t.checked),
   'bot-off': t => { t.checked ? LS.del('bot_off') : LS.set('bot_off', '1'); Bot.tick(); scheduleRender() },
 });
 
@@ -207,8 +225,9 @@ document.addEventListener('input', e => {
   if (t.dataset.clq) {
     const l = Cart.c.lines.find(x => x.k === t.dataset.clq); let q = num(t.value); if (!l || !(q > 0)) return;
     const mx = Cart.maxFor(l), p = Cart.prod(l);
+    if (!fracUnit(p?.unit) && !Number.isInteger(q)) { q = Math.max(1, Math.round(q)); t.value = String(q) }
     if (q > mx) { q = fracUnit(p?.unit) ? mx : Math.floor(mx); t.value = fmtQty(q); beep(220, 120); toast(`${p.name}: omborda faqat ${fmtQty(mx)} ${unitName(p.unit)} bor`, 'bad') }
-    if (q > 0) { l.qty = q3(q); Cart.persist(); paintPOS() } return;
+    if (q > 0) { l.qty = q3(q); Cart.changed() } return;
   }
   if (t.dataset.bind && t.type !== 'date' && t.tagName !== 'SELECT') { setPath(t.dataset.bind, t.value); if (t.dataset.bind.startsWith('sf')) state.sf.limit = 80; if (t.dataset.bind === 'botTok') return; clearTimeout(_bindT); _bindT = setTimeout(renderView, 140) }
 });
@@ -216,21 +235,21 @@ document.addEventListener('change', e => {
   const t = e.target;
   if (t.dataset.clq) { Cart.setQty(t.dataset.clq, num(t.value)); return }
   if (t.dataset.bind && (t.type === 'date' || t.tagName === 'SELECT')) { setPath(t.dataset.bind, t.value || (t.dataset.bind === 'kd' ? todayKey() : '')); renderView(); return }
-  if (t.dataset.set) { const k = t.dataset.set, numK = ['round', 'lowDefault', 'receiptW']; saveSettings({[k]: [...numK, 'autoLock'].includes(k) ? Math.max(0, num(t.value)) : k === 'smsFrom' ? normPhone(t.value) : t.value.trim()}); if (k === 'autoLock') logEv('sozlama', `Avtomatik qulf: ${+t.value ? t.value + ' daqiqa' : "o'chiq"}`); toast('Saqlandi'); if (k.startsWith('sms')) setTimeout(() => Sms.processQueue(), 300); return }
+  if (t.dataset.set) { const k = t.dataset.set, numK = ['round', 'lowDefault', 'receiptW']; saveSettings({[k]: [...numK, 'autoLock'].includes(k) ? Math.max(0, num(t.value)) : k === 'smsFrom' ? normPhone(t.value) : t.value.trim()}); if (k === 'autoLock') logEv('sozlama', `Avtomatik qulf: ${+t.value ? t.value + ' daqiqa' : "o'chiq"}`); toast('Saqlandi'); if (k.startsWith('sms')) setTimeout(() => Lead.jobs(), 300); return }
   if (t.dataset.setBool) { const k = t.dataset.setBool; saveSettings({[k]: t.checked}); if (['retAdmin', 'cashAdmin', 'kassirPrice', 'kassirDisc'].includes(k)) logEv('sozlama', `${t.parentElement.textContent.trim()}: ${t.checked ? 'yoqildi' : "o'chirildi"}`); toast('Saqlandi'); return }
   if (t.dataset.chg && CHG[t.dataset.chg]) CHG[t.dataset.chg](t);
 });
 
-/* ===================== klaviatura va USB shtrix-kod skaneri ===================== */
-const Scan = {buf: '', t0: 0, last: 0};
+/* ===================== klaviatura (skaner — scan.js) ===================== */
 document.addEventListener('keydown', e => {
   const top = modals[modals.length - 1];
+  if (Lock.on || state.screen === 'login') {
+    if (state.loginEmp) { if (/^[0-9]$/.test(e.key)) pinKey(e.key); else if (e.key === 'Backspace') { state.pin = state.pin.slice(0, -1); render() } }
+    if (Lock.on && (e.key === 'Tab' || /^F\d/.test(e.key))) e.preventDefault(); return;
+  }
   if (e.key === 'Escape' && top) { closeModal(); return }
   if (top?.onKey && (!e.target.matches('input,textarea,select') || (e.key === 'Enter' && e.target.matches('input')))) { if (e.key === 'Enter') e.preventDefault(); top.onKey(e); return }
-  if (state.screen !== 'shell') {
-    if (state.screen === 'login' && state.loginEmp) { if (/^[0-9]$/.test(e.key)) pinKey(e.key); else if (e.key === 'Backspace') { state.pin = state.pin.slice(0, -1); render() } }
-    return;
-  }
+  if (state.screen !== 'shell') return;
   if (e.key === 'F2') { e.preventDefault(); if (state.view !== 'kassa') go('kassa'); setTimeout(() => $('#pos-q')?.focus(), 30); return }
   if ((e.key === 'F9' || (e.key === 'Enter' && (e.ctrlKey || e.metaKey))) && state.view === 'kassa' && !top) { e.preventDefault(); openPay('full'); return }
   if (e.key === 'F8' && state.view === 'kassa' && !top) { e.preventDefault(); openPay('nasiya'); return }
@@ -239,13 +258,7 @@ document.addEventListener('keydown', e => {
     const p = findByCode(v); if (p) { e.target.value = ''; state.pq = ''; posAdd(p, $(`.tile[data-pid="${p.id}"]`)); paintPOS(); return }
     const list = posList(); if (list.length === 1) { e.target.value = ''; state.pq = ''; posAdd(list[0], $(`.tile[data-pid="${list[0].id}"]`)); paintPOS(); return }
     if (/^\d{6,}$/.test(v)) { beep(220, 160); toast('Shtrix-kod topilmadi: ' + v, 'warn'); e.target.select() }
-    return;
   }
-  // USB skaner: input'dan tashqarida tez kelgan belgilar + Enter
-  if (top || e.target.matches('input,textarea,select') || e.ctrlKey || e.metaKey || e.altKey) return;
-  const now = performance.now();
-  if (e.key === 'Enter') { if (Scan.buf.length >= 4 && now - Scan.t0 < Scan.buf.length * 60 + 120) { e.preventDefault(); if (Session.can('kassa')) handleCode(Scan.buf) } Scan.buf = ''; return }
-  if (e.key.length === 1) { if (now - Scan.last > 80) { Scan.buf = ''; Scan.t0 = now } Scan.buf += e.key; Scan.last = now }
 });
 // grafik ustuni uchun maslahat
 const tipEl = () => $('#tip');
@@ -259,32 +272,42 @@ const cmpVer = (a, b) => { const x = String(a).split('.').map(Number), y = Strin
 const Upd = {
   info: null,
   get available(){ return !!this.info && cmpVer(this.info.version, APP_VERSION) > 0 },
+  // yangi versiya qobiqning (exe, apk) yangisini talab qilsa — o'rnatuvchini yuklab olish kerak
+  get old(){ return Host.app && this.available && cmpVer(this.info.minShell || '0', Host.inf.v || '0') > 0 },
+  get shellUrl(){ return this.info?.[Host.win ? 'win' : 'apk'] || '' },
   async check(manual = false){
-    if (!/^https?:$/.test(location.protocol)) { if (manual) toast('Yangilanish faqat internet sahifasida tekshiriladi'); return }
+    if (!Host.app && !/^https?:$/.test(location.protocol)) { if (manual) toast('Yangilanish faqat internet sahifasida tekshiriladi'); return }
     try {
-      const r = await fetch('version.json?t=' + Date.now(), {cache: 'no-store'}); if (!r.ok) throw new Error('HTTP ' + r.status);
-      this.info = await r.json(); scheduleChrome();
+      if (Host.app) this.info = await Host.call('version');
+      else { const r = await fetch('version.json?t=' + Date.now(), {cache: 'no-store'}); if (!r.ok) throw new Error('HTTP ' + r.status); this.info = await r.json() }
+      scheduleChrome();
       if (state.view === 'sozlamalar') scheduleRender();
       if (manual) toast(this.available ? `Yangi versiya ${this.info.version} mavjud` : `Eng so'nggi versiya o'rnatilgan (${APP_VERSION}) ✓`, 'good');
     } catch (e) { if (manual) toast("Tekshirib bo'lmadi: internetni tekshiring", 'bad') }
   },
+  // yangi versiya to'liq yuklab bo'lingandan keyingina ochiladi; uzilib qolsa eskisi ishlayveradi
   async apply(){
-    toast('Yangilanmoqda…');
-    Backup.auto().catch(() => {});
-    try { const reg = await navigator.serviceWorker?.getRegistration(); await reg?.update() } catch {}
-    try { for (const k of await caches.keys()) if (k.startsWith('dokon-')) await caches.delete(k) } catch {}
-    setTimeout(() => location.reload(), 300);
+    if (this.busy) return; this.busy = true; toast('Yangilanmoqda…'); Backup.auto();
+    try {
+      if (Host.app) { await Host.call('update'); return await reopen() }
+      const reg = await navigator.serviceWorker?.getRegistration();
+      if (reg) {
+        await reg.update(); const w = reg.installing || reg.waiting;
+        if (w) await withTimeout(new Promise((ok, no) => { const f = () => w.state === 'activated' ? ok() : w.state === 'redundant' && no(new Error("fayllar to'liq yuklanmadi")); w.addEventListener('statechange', f); f() }), 60000, 'internet juda sekin');
+      }
+      await reopen();
+    } catch (e) { console.warn(e); toast(`Yangilanmadi: ${/fetch|network|script/i.test(e.message) ? 'internet uzildi' : e.message}. Hozirgi versiya ishlayveradi.`, 'bad') } finally { this.busy = false }
   },
 };
 // Ma'lumotlar sxemasi o'zgarsa — shu yerda bosqichma-bosqich ko'chiriladi (yangi versiyalar uchun)
 const MIGRATIONS = {
   2: () => { for (const e of Store.all('dk_employees')) if (e.pin != null && !e.pinHash) Sec.pinFields(e.pin).then(f => Store.save('dk_employees', {id: e.id, ...f}, {silent: true})) },
   // 3: dollarda to'lovdagi sent yaxlitlashidan chiqqan mayda «qaytim»larni (1 sentdan kam) olib tashlash
-  3: () => { for (const s of Store.all('dk_sales')) { const u = (s.pays || []).find(p => p.acc === 'usd'), cent = Math.ceil((+s.rate || 12800) / 100); if (u && s.change > 0 && s.change < cent) { const fix = s.change; Store.save('dk_sales', {id: s.id, change: 0, pays: s.pays.map(p => p === u ? {...p, uzs: p.uzs - fix} : p)}); logEv('tuzatish', `Chek №${s.no}: dollar yaxlitlashidan chiqqan ${fix} so'm «qaytim» olib tashlandi`, s.id) } } },
+  3: () => { for (const s of Store.all('dk_sales')) { const u = (s.pays || []).find(p => p.acc === 'usd'), cent = Math.ceil((+s.rate || 12800) / 100); if (u && s.change > 0 && s.change < cent) { const fix = s.change; Store.save('dk_sales', {id: s.id, change: 0, pays: s.pays.map(p => p === u ? {...p, uzs: p.uzs - fix} : p)}); logEv('tuzatish', `Chek №${noOf(s)}: dollar yaxlitlashidan chiqqan ${fix} so'm «qaytim» olib tashlandi`, s.id) } } },
 };
 let _migDone = false;
 function runMigrations(){
-  if (_migDone || !Store.ready || (Store.mode === 'cloud' && !Store.synced.has('dk_settings'))) return;
+  if (_migDone || !Store.ready || (Sync.on && !Sync.full)) return;
   if (!Store.all('dk_employees').length) return; _migDone = true;
   let cur = +S().schema || 1;
   while (cur < SCHEMA) { const fn = MIGRATIONS[cur + 1]; try { fn && fn() } catch (e) { console.error('migratsiya', cur + 1, e); return } cur++; saveSettings({schema: cur}) }
@@ -307,16 +330,18 @@ async function boot(){
   let first = false; try { first = !sessionStorage.getItem('dk_splash'); sessionStorage.setItem('dk_splash', '1') } catch {}
   $('#app').innerHTML = splashHTML(); state.screen = 'splash'; state.splashShown = true;
   state.splashUntil = Date.now() + (first ? 1250 : 0);
-  if ('serviceWorker' in navigator && /^https?:$/.test(location.protocol)) navigator.serviceWorker.register('sw.js').catch(() => {});
-  await Store.init();
-  scheduleRender();
-  setInterval(() => { Bot.processQueue(); Sms.processQueue() }, 45000);
+  if ('serviceWorker' in navigator && /^https?:$/.test(location.protocol) && !Host.app) navigator.serviceWorker.register('sw.js').catch(() => {});
+  await Host.init(); await Store.init(); Lock.start(first);
+  const fl = LS.get('flash'); if (fl) { LS.del('flash'); setTimeout(() => toast(fl, 'good'), 700) }
+  scheduleRender(); if (Host.app) Host.call('ready').catch(() => {});
+  setInterval(() => Lead.jobs(), 45000);
   setInterval(() => { if (state.screen === 'shell' && !modals.length && !document.activeElement?.matches?.('input,textarea,select')) renderView() }, 60000);
-  window.addEventListener('online', () => { scheduleRender(); Bot.processQueue(); setTimeout(() => Sms.processQueue(), 1500) });
+  window.addEventListener('online', () => { scheduleRender(); setTimeout(() => Lead.jobs(), 1500) });
   window.addEventListener('offline', scheduleRender);
-  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') Backup.auto(); else { Idle.check(); Upd.check() } });
-  setTimeout(() => { Backup.auto(); Bot.processQueue(); Sms.processQueue(); Upd.check() }, 4000);
+  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') { Idle.save(); Backup.auto() } else { Idle.check(); Upd.check() } });
+  window.addEventListener('pagehide', () => Idle.save());
+  setTimeout(() => { Backup.auto(); Lead.jobs(); Upd.check() }, 4000);
   setInterval(() => Upd.check(), 30 * 60000);
 }
-window.DOKON = {Store, Bot, Sms, Sec, Idle, lockNow, clientLedger, setDue, debtors, dueInfo, Backup, Session, state, derive, Cart, dayStats, rangeStats, daySheet, flows, debtAging, debtors, computeCart, settle, createSale, createReturn, createPurchase, payDebt, cashOp, transfer, stockMove, inventoryCount, clientBal, supBal, inventoryValue, render, VIEWS, Upd, S, saveSettings};
+window.DOKON = {Store, Sync, Host, Printer, Scan, Lock, Keys, Bot, Sms, Sec, Idle, lockNow, clientLedger, setDue, debtors, dueInfo, Backup, Session, state, derive, Cart, dayStats, rangeStats, daySheet, flows, debtAging, debtors, computeCart, settle, createSale, createReturn, createPurchase, payDebt, cashOp, transfer, stockMove, inventoryCount, clientBal, supBal, inventoryValue, render, VIEWS, Upd, S, saveSettings};
 boot();

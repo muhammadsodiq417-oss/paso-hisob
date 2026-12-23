@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+  <string name="nom">PASO Do\'kon</string>
+  <color name="belgi_foni">#FAF7F2</color>
+  <color name="fon">#F6F3EE</color>
+  <style name="App" parent="@android:style/Theme.DeviceDefault.Light.NoActionBar">
+    <item name="android:windowBackground">@color/fon</item>
+    <item name="android:statusBarColor">#2F2F30</item>
+    <item name="android:navigationBarColor">#2F2F30</item>
+    <item name="android:windowLightStatusBar">false</item>
+    <item name="android:colorAccent">#B07A2A</item>
+  </style>
+</resources>

@@ -1,0 +1,6 @@
+{
+  "name": "paso-dokon-yigish",
+  "private": true,
+  "description": "PASO Do'kon: Windows dasturi va Android ilovasini yig'ish, sinovlar",
+  "devDependencies": {"@electron/asar": "4.3.4", "resedit": "3.1.1"}
+}

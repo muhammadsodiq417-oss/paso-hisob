@@ -30,7 +30,7 @@ function prodDetailHTML(id){
   const p = Store.get('dk_products', id); if (!p || p.deleted) return null;
   const D = derive(), st = D.stockOf(id), avg = D.avgCost(id), price = pPrice(p), see = Session.seeCost(), edit = canStock(), u = unitName(p.unit);
   const ev = (D.evByPid.get(id) || []).slice().reverse().slice(0, 60);
-  const refNo = e => { const col = {kirim: 'dk_purchases', sotuv: 'dk_sales', qaytarish: 'dk_returns'}[e.k]; const d = col && Store.get(col, e.ref); return d ? (e.k === 'qaytarish' ? ' · chek №' + d.saleNo : ' · №' + d.no) : '' };
+  const refNo = e => { const col = {kirim: 'dk_purchases', sotuv: 'dk_sales', qaytarish: 'dk_returns'}[e.k]; const d = col && Store.get(col, e.ref); return d ? (e.k === 'qaytarish' ? ' · chek №' + d.saleNo : ' · №' + noOf(d)) : '' };
   const refAct = e => e.k === 'sotuv' ? `data-act="sale-open" data-id="${e.ref}"` : e.k === 'qaytarish' ? `data-act="sale-open" data-id="${Store.get('dk_returns', e.ref)?.saleId}"` : e.k === 'kirim' ? `data-act="pur-open" data-id="${e.ref}"` : 'style="cursor:default"';
   const margin = avg ? Math.round((price - avg) / avg * 100) : 0;
   return `<div class="mh"><div class="av lg" style="background:${phColor(p.name)};color:#fff">${esc(initials(p.name))}</div><div style="flex:1;min-width:0"><h2>${esc(p.name)}</h2><div class="muted small">${[p.cat, p.barcode, p.sku].filter(Boolean).map(esc).join(' · ') || '—'}</div></div><button class="icon-btn" data-act="close">${I.x}</button></div>
@@ -40,13 +40,13 @@ function prodDetailHTML(id){
     <div class="sec"><div class="sec-h"><h3>Harakatlar tarixi</h3></div>${ev.length ? `<div class="list">${ev.map(e => `<div class="row" ${refAct(e)}><div class="av" style="background:${e.q > 0 ? 'var(--good-s)' : 'var(--bad-s)'};color:${e.q > 0 ? 'var(--good)' : 'var(--bad)'}">${e.q > 0 ? I.inc : I.outc}</div><div class="row-main"><div class="row-t">${MOVE_LBL[e.k] || e.k}${refNo(e)}</div><div class="row-s">${fmtDT(e.at)}${see && e.cost != null && e.q > 0 ? ' · tannarx ' + money(e.cost) : ''}</div></div><div class="row-end"><span class="row-sum ${e.q > 0 ? 'good' : 'bad'}">${e.q > 0 ? '+' : ''}${fmtQty(e.q)}</span><span class="small muted">qoldi ${fmtQty(e.after)}</span></div></div>`).join('')}</div>` : empty('history', "Hali harakat yo'q")}</div>
   </div>${edit ? `<div class="mf"><button class="btn danger" data-act="prod-del" data-id="${p.id}">${I.trash} O'chirish</button></div>` : ''}`;
 }
-function openProductForm(p = null, after){
+function openProductForm(p = null, after, code = ''){
   const st = S(), cur = p?.priceCur || 'UZS', fresh = !p;
   const body = `<div style="display:flex;flex-direction:column;gap:10px">
     <label class="fld"><span>Mahsulot nomi</span><input class="inp" id="pr-name" value="${esc(p?.name || '')}" autofocus placeholder="Masalan: Charm qora 1.2 mm"></label>
     <div class="grid2"><label class="fld"><span>Kategoriya</span><input class="inp" id="pr-cat" list="pr-cats" value="${esc(p?.cat || '')}"><datalist id="pr-cats">${allCats().map(c => `<option value="${esc(c)}">`).join('')}</datalist></label>
     <label class="fld"><span>O'lchov birligi</span><select class="inp" id="pr-unit">${units().map(u => `<option value="${u.id}" ${(p?.unit || 'dona') === u.id ? 'selected' : ''}>${esc(u.name)}${u.frac ? ' (kasr)' : ''}</option>`).join('')}</select></label></div>
-    <div class="grid2"><label class="fld"><span>Shtrix-kod</span><div class="row-gap" style="flex-wrap:nowrap"><input class="inp" id="pr-bc" value="${esc(p?.barcode || '')}" inputmode="numeric" data-noenter="1"><button type="button" class="btn" data-x="scan" title="Kamera bilan o'qish">${I.camera}</button></div></label>
+    <div class="grid2"><label class="fld"><span>Shtrix-kod</span><div class="row-gap" style="flex-wrap:nowrap"><input class="inp" id="pr-bc" value="${esc(p?.barcode || code)}" inputmode="numeric" data-noenter="1"><button type="button" class="btn" data-x="scan" title="Kamera bilan o'qish">${I.camera}</button></div></label>
     <label class="fld"><span>Artikul (ixtiyoriy)</span><input class="inp" id="pr-sku" value="${esc(p?.sku || '')}"></label></div>
     <div class="fld"><span>Sotuv narxi valyutasi</span>${seg('pr-cur', [['UZS', "So'mda"], ['USD', 'Dollarda (kurs bilan avtomatik)']], cur)}</div>
     <div class="grid2"><label class="fld"><span id="pr-price-l">Sotuv narxi</span><input class="inp num" id="pr-price" inputmode="decimal" value="${p ? (cur === 'USD' ? p.priceUsd : p.price) || '' : ''}" placeholder="0"></label>
@@ -54,7 +54,10 @@ function openProductForm(p = null, after){
     <div class="help" id="pr-hint"></div>
     <div class="grid2"><label class="fld"><span>Minimal qoldiq (ogohlantirish)</span><input class="inp num" id="pr-min" inputmode="decimal" value="${p?.min ?? ''}" placeholder="${st.lowDefault}"></label>
     ${fresh ? `<label class="fld"><span>Boshlang'ich qoldiq</span><input class="inp num" id="pr-stock" inputmode="decimal" placeholder="0"></label>` : `<label class="switch" style="align-self:end;padding-bottom:10px"><input type="checkbox" id="pr-active" ${p.active !== false ? 'checked' : ''}> Sotuvda</label>`}</div></div>`;
-  formModal({title: p ? 'Mahsulotni tahrirlash' : 'Yangi mahsulot', body, onMount: el => {
+  const dupOf = bc => { const x = findByCode(bc, true); return x && x.id !== p?.id ? x : null };
+  formModal({title: p ? 'Mahsulotni tahrirlash' : 'Yangi mahsulot', body, onMount: (el, m) => {
+    const setCode = code => { const d = dupOf(code); if (d) { beep(220, 160); return toast(`Bu shtrix-kod «${d.name}» da bor`, 'bad') } $('#pr-bc', el).value = code; beep(1046, 50) };
+    m.onScan = setCode;
     const upd = () => {
       const c = radioVal(el, 'pr-cur'), u = unitName(fv(el, 'pr-unit')), v = num(fv(el, 'pr-price'));
       $('#pr-price-l', el).textContent = `Sotuv narxi (1 ${u}, ${c === 'USD' ? '$' : "so'm"})`;
@@ -62,11 +65,11 @@ function openProductForm(p = null, after){
       $('#pr-hint', el).innerHTML = [c === 'USD' && v ? `Kassada: <b>${som(uz)}</b> (1$ = ${money(S().rate)}, ${money(S().round)} gacha yaxlitlanadi)` : '', cost && uz ? `Ustama: <b>${Math.round((uz - cost) / cost * 100)}%</b> · foyda ${som(uz - cost)} / ${esc(u)}` : ''].filter(Boolean).join(' · ');
     };
     el.addEventListener('input', upd); el.addEventListener('change', upd); el.addEventListener('radio', upd); upd();
-    el.addEventListener('click', e => { if (e.target.closest('[data-x="scan"]')) openScanner(code => { $('#pr-bc', el).value = code }) });
+    el.addEventListener('click', e => { if (e.target.closest('[data-x="scan"]')) openScanner(setCode) });
   }, onOk: el => {
     const name = fv(el, 'pr-name').trim(); if (!name) { toast('Nomini kiriting', 'bad'); return false }
     const c = radioVal(el, 'pr-cur'), price = num(fv(el, 'pr-price')), bc = fv(el, 'pr-bc').trim();
-    if (bc) { const dup = Store.all('dk_products').find(x => x.id !== p?.id && x.barcode === bc); if (dup) { toast(`Bu shtrix-kod «${dup.name}» da bor`, 'bad'); return false } }
+    if (bc) { const dup = dupOf(bc); if (dup) { toast(`Bu shtrix-kod «${dup.name}» da bor`, 'bad'); return false } }
     const cat = fv(el, 'pr-cat').trim(), min = fv(el, 'pr-min').trim();
     const data = {...(p ? {id: p.id} : {active: true}), name, cat, unit: fv(el, 'pr-unit'), barcode: bc, sku: fv(el, 'pr-sku').trim(), priceCur: c, ...(c === 'USD' ? {priceUsd: r2(price)} : {price: Math.round(price)}), min: min === '' ? '' : q3(num(min))};
     const costEl = $('#pr-cost', el); if (!costEl.disabled) data.cost = Math.round(num(costEl.value));
@@ -99,12 +102,12 @@ function openCount(p){
 
 /* ===================== KIRIM (ta'minotchidan xarid) ===================== */
 function purRow(p){
-  return `<div class="row" data-act="pur-open" data-id="${p.id}"><div class="av" style="background:var(--good-s);color:var(--good)">${I.inc}</div><div class="row-main"><div class="row-t">Kirim №${p.no}${p.supplierId ? ' · ' + esc(supName(p.supplierId)) : ''}</div><div class="row-s">${fmtDT(p.at)} · ${p.items.length} xil · ${p.items.slice(0, 3).map(i => esc(i.name)).join(', ')}</div></div><div class="row-end"><span class="row-sum">${fmtCur(p.total, p.cur)}</span>${p.debt > 0 ? `<span class="pill warn">qarz ${fmtCur(p.debt, p.cur)}</span>` : ''}</div></div>`;
+  return `<div class="row" data-act="pur-open" data-id="${p.id}"><div class="av" style="background:var(--good-s);color:var(--good)">${I.inc}</div><div class="row-main"><div class="row-t">Kirim №${noOf(p)}${p.supplierId ? ' · ' + esc(supName(p.supplierId)) : ''}</div><div class="row-s">${fmtDT(p.at)} · ${p.items.length} xil · ${p.items.slice(0, 3).map(i => esc(i.name)).join(', ')}</div></div><div class="row-end"><span class="row-sum">${fmtCur(p.total, p.cur)}</span>${p.debt > 0 ? `<span class="pill warn">qarz ${fmtCur(p.debt, p.cur)}</span>` : ''}</div></div>`;
 }
 VIEWS.kirim = () => {
   const D = derive(), q = norm(state.kq || '').trim(), sup = state.ks || '';
   const tk = todayKey(), m0 = tk.slice(0, 8) + '01';
-  const list = D.purs.filter(p => (!sup || p.supplierId === sup) && (!q || String(p.no) === q.replace('№', '') || p.items.some(i => norm(i.name).includes(q)) || norm(supName(p.supplierId)).includes(q)));
+  const list = D.purs.filter(p => (!sup || p.supplierId === sup) && (!q || [String(p.no), noOf(p)].includes(q.replace('№', '')) || p.items.some(i => norm(i.name).includes(q)) || norm(supName(p.supplierId)).includes(q)));
   let mU = 0; for (const p of D.purs) if ((p.day || dayKey(p.at)) >= m0) mU += p.totalUzs || 0;
   let dU = 0, dD = 0; for (const x of D.sBal.values()) { dU += Math.max(0, x.UZS); dD += Math.max(0, x.USD) }
   return `<div class="stats" style="grid-template-columns:repeat(3,minmax(0,1fr))"><div class="stat hero"><div class="k">${I.inc}Shu oy kirim</div><div class="v">${tw('k1', mU, 'money')}</div><div class="s">so'm (tannarxda)</div></div><button class="stat" data-act="go" data-k="nasiya-sup"><div class="k">${I.truck}Ta'minotchilarga qarz</div><div class="v">${money(dU)}</div><div class="s">${dD ? '+ ' + usd(dD) : "so'm"}</div></button><div class="stat"><div class="k">${I.receipt}Kirimlar</div><div class="v">${D.purs.length}</div><div class="s">jami hujjat</div></div></div>
@@ -115,7 +118,7 @@ VIEWS.kirim = () => {
 };
 function purDetailHTML(id){
   const p = Store.get('dk_purchases', id); if (!p || p.deleted) return null;
-  return `<div class="mh"><h2>Kirim №${p.no}</h2><span class="muted small">${fmtDT(p.at)}</span><button class="icon-btn" data-act="close">${I.x}</button></div>
+  return `<div class="mh"><h2>Kirim №${noOf(p)}</h2><span class="muted small">${fmtDT(p.at)}</span><button class="icon-btn" data-act="close">${I.x}</button></div>
   <div class="mb"><dl class="kv"><dt>Ta'minotchi</dt><dd>${p.supplierId ? `<a href="#" data-act="sup-open" data-id="${p.supplierId}">${esc(supName(p.supplierId))}</a>` : '—'}</dd><dt>Valyuta</dt><dd>${p.cur === 'USD' ? 'Dollar (kurs ' + money(p.rate) + ')' : "So'm"}</dd><dt>Jami</dt><dd>${fmtCur(p.total, p.cur)}</dd><dt>To'landi</dt><dd>${fmtCur(p.paid, p.cur)}${(p.pays || []).length ? ' · ' + p.pays.map(x => accName(x.acc)).join(', ') : ''}</dd>${p.debt ? `<dt>Qarzga</dt><dd class="warnc">${fmtCur(p.debt, p.cur)}</dd>` : ''}<dt>Qabul qildi</dt><dd>${esc(empName(p.by) || '—')}</dd>${p.note ? `<dt>Izoh</dt><dd>${esc(p.note)}</dd>` : ''}</dl>
   <div class="sec scroll"><table class="tbl"><thead><tr><th>Mahsulot</th><th class="r">Miqdor</th><th class="r">Narx</th><th class="r">Summa</th></tr></thead><tbody>${p.items.map(i => `<tr data-act="prod-open" data-id="${i.pid}"><td>${esc(i.name)}</td><td class="r">${fmtQty(i.qty)} ${esc(unitName(i.unit))}</td><td class="r">${fmtCur(i.cost, p.cur)}</td><td class="r">${fmtCur(i.sum, p.cur)}</td></tr>`).join('')}</tbody></table></div></div>
   ${Session.isAdmin() ? `<div class="mf"><button class="btn danger" data-act="pur-del" data-id="${p.id}">${I.trash} O'chirish</button></div>` : ''}`;
@@ -160,7 +163,15 @@ function openPurchase(preset = {}){
       const hits = D.prods.filter(p => p.active !== false && (norm(p.name).includes(q) || (p.barcode || '') === q || norm(p.sku) === q)).slice(0, 8);
       res.innerHTML = hits.length ? hits.map(p => `<button type="button" class="pk" data-x="add" data-pid="${p.id}"><b>${esc(p.name)}</b><span class="muted small">${fmtQty(D.stockOf(p.id))} ${esc(unitName(p.unit))}</span></button>`).join('') : `<div class="pk muted">Topilmadi — <a href="#" data-x="prod-new">yangi mahsulot</a></div>`;
     };
-    const add = pid => { addLine(pid); $('#pf-q', el).value = ''; paint(); setTimeout(() => { const i = $$('[data-k="qty"]', el).pop(); i && i.focus() }, 30) };
+    const focusQty = i => setTimeout(() => { const q = $(`[data-k="qty"][data-l="${i}"]`, el); if (q) { q.focus(); q.select() } }, 30);
+    const add = pid => { addLine(pid); paint(); focusQty(F.lines.findIndex(l => l.pid === pid)) };
+    // skaner: birinchi marta — 1 dona bilan qator, takrori — yana +1
+    const scanAdd = pid => {
+      const l = F.lines.find(x => x.pid === pid), whole = !fracUnit(Store.get('dk_products', pid)?.unit); beep(1046, 50);
+      if (!l) addLine(pid, whole ? '1' : ''); else if (whole) l.qty = fmtQty(num(l.qty) + 1);
+      paint(); focusQty(F.lines.findIndex(x => x.pid === pid));
+    };
+    mm.onScan = code => { const p = findByCode(code); if (p) return scanAdd(p.id); beep(220, 160); toast("Bu shtrix-kod bazada yo'q — yangi mahsulot sifatida kiriting", 'warn'); openProductForm(null, x => scanAdd(x.id), code) };
     body.addEventListener('input', e => {
       const t = e.target;
       if (t.id === 'pf-q') return pick();
@@ -183,13 +194,13 @@ function openPurchase(preset = {}){
       if (x === 'none') { F.paid = ''; $('#pf-paid', el).value = ''; totals() }
       if (x === 'prod-new') openProductForm(null, p => add(p.id));
       if (x === 'sup-new') openSupplierForm(null, s => { F.supplierId = s.id; paint() });
-      if (x === 'scan') openScanner(code => { const p = findByCode(code); if (p) add(p.id); else toast('Bu shtrix-kod bazada yo\'q: ' + code, 'warn') });
+      if (x === 'scan') openScanner(mm.onScan);
       if (x === 'ok') {
         try {
           const acc = radioVal(el, 'pf-acc') || F.acc, pa = num(F.paid);
           if (F.lines.some(l => q3(num(l.qty)) > 0 && !fracUnit(Store.get('dk_products', l.pid)?.unit) && !Number.isInteger(q3(num(l.qty))))) throw new Error('Dona mahsulot uchun butun son kiriting');
           const r = createPurchase({supplierId: F.supplierId, cur: F.cur, rate: F.rate, lines: F.lines.map(l => ({pid: l.pid, qty: num(l.qty), cost: num(l.cost), newPrice: num(l.newPrice)})), pays: pa > 0 ? [{acc, amount: pa}] : [], note: F.note.trim()});
-          closeModal(mm); toast(`Kirim №${r.no} saqlandi${r.debt ? ' · qarz ' + fmtCur(r.debt, r.cur) : ''}`, 'good');
+          closeModal(mm); toast(`Kirim №${noOf(r)} saqlandi${r.debt ? ' · qarz ' + fmtCur(r.debt, r.cur) : ''}`, 'good');
         } catch (err) { toast(err.message, 'bad') }
       }
     });
@@ -294,7 +305,7 @@ VIEWS.hisobot = () => {
   const prows = [...t.byProd.values()].sort((a, b) => b.sum - a.sum);
   const prod = `<div class="card"><div class="card-h"><h3>Mahsulotlar bo'yicha</h3><span class="muted small">${prows.length} xil</span></div>${prows.length ? `<div class="scroll"><table class="tbl"><thead><tr><th>Mahsulot</th><th class="r">Sotildi</th><th class="r">Summa</th>${see ? '<th class="r">Foyda</th>' : ''}</tr></thead><tbody>${prows.slice(0, 50).map(x => `<tr data-act="prod-open" data-id="${x.pid}"><td>${esc(x.name)}</td><td class="r">${fmtQty(x.qty)} ${esc(unitName(x.unit))}</td><td class="r">${money(x.sum)}</td>${see ? `<td class="r ${x.profit < 0 ? 'bad' : 'good'}">${money(x.profit)}</td>` : ''}</tr>`).join('')}</tbody></table></div>` : empty('box', "Sotuv yo'q")}</div>`;
   const accRows = Object.entries(t.inAcc).filter(([, v]) => v).map(([a, v]) => [accName(a), v]).sort((a, b) => b[1] - a[1]);
-  const empRows = [...t.byEmp].map(([e, v]) => [empName(e) || '—', v]).sort((a, b) => b[1] - a[1]);
+  const empRows = [...t.byEmp].map(([e, v]) => [empName(e) || (e ? '—' : 'Ilovadan olingan'), v]).sort((a, b) => b[1] - a[1]);
   const exp = new Map(); for (const [d] of t.days) for (const c of D.byDay.cash.get(d) || []) if (c.type === 'chiqim') exp.set(c.cat || 'Boshqa', (exp.get(c.cat || 'Boshqa') || 0) + c.uzs);
   const inv = inventoryValue();
   const side = `<div class="card"><div class="card-h"><h3>Tushum hisoblar bo'yicha</h3></div>${hbars(accRows, money)}<p class="help" style="margin-bottom:0">Dollar to'lovlar so'mga o'tkazib ko'rsatilgan; qaytim naqddan ayirilgan.</p></div>
@@ -305,9 +316,9 @@ VIEWS.hisobot = () => {
 };
 function salesCSV(){
   const [from, to] = periodRange(state.rp), rows = [['Sana', 'Vaqt', 'Chek', 'Mijoz', 'Mahsulot', 'Miqdor', 'Birlik', 'Narx', 'Chegirma', 'Summa', 'Kassir']];
-  for (const s of derive().sales.slice().reverse()) { const d = s.day || dayKey(s.at); if (d < from || d > to) continue; for (const it of s.items) rows.push([fmtDate(s.at), fmtTime(s.at), s.no, clientName(s.clientId), it.name, String(it.qty).replace('.', ','), unitName(it.unit), it.price, it.disc || 0, it.net, empName(s.by)]) }
+  for (const s of derive().sales.slice().reverse()) { const d = s.day || dayKey(s.at); if (d < from || d > to) continue; for (const it of s.items) rows.push([fmtDate(s.at), fmtTime(s.at), noOf(s), clientName(s.clientId), it.name, String(it.qty).replace('.', ','), unitName(it.unit), it.price, it.disc || 0, it.net, empName(s.by)]) }
   const csv = '﻿' + rows.map(r => r.map(v => { v = String(v ?? ''); return /[;"\n]/.test(v) ? '"' + v.replace(/"/g, '""') + '"' : v }).join(';')).join('\r\n');
-  const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([csv], {type: 'text/csv;charset=utf-8'})); a.download = `sotuvlar-${from}_${to}.csv`; document.body.appendChild(a); a.click(); setTimeout(() => { URL.revokeObjectURL(a.href); a.remove() }, 1500);
+  Host.saveFile(`sotuvlar-${from}_${to}.csv`, csv, 'text/csv');
 }
 
 /* ===================== SOZLAMALAR ===================== */
@@ -317,14 +328,14 @@ function botStatusHTML(){
   return `<div class="row-gap">${s}${S().botUsername ? `<a href="https://t.me/${esc(S().botUsername)}" target="_blank" rel="noopener" class="pill gold">@${esc(S().botUsername)}</a>` : ''}</div>`;
 }
 VIEWS.sozlamalar = () => {
-  const st = S(), fb = getFbConfig(), sw = (k, label) => `<label class="switch"><input type="checkbox" data-set-bool="${k}" ${st[k] ? 'checked' : ''}> ${label}</label>`;
+  const st = S(), sw = (k, label) => `<label class="switch"><input type="checkbox" data-set-bool="${k}" ${st[k] ? 'checked' : ''}> ${label}</label>`;
   const inp = (k, label, attrs = '') => `<label class="fld"><span>${label}</span><input class="inp" data-set="${k}" value="${esc(st[k] ?? '')}" ${attrs}></label>`;
   const builtIn = new Set(DEFAULT_UNITS.map(u => u.id)), used = new Set(Store.all('dk_products').map(p => p.unit));
   return `<div class="cols" style="grid-template-columns:1fr 1fr;margin-top:0">
   <div>
     <div class="card"><div class="card-h"><h3>Do'kon</h3></div><div style="display:flex;flex-direction:column;gap:10px">${inp('shop', "Do'kon nomi")}<div class="grid2">${inp('phone', 'Telefon', 'type="tel"')}${inp('inn', 'STIR (INN)')}</div>${inp('address', 'Manzil')}${inp('footer', 'Chek ostidagi matn')}
-      <div class="fld"><span>Chek kengligi (printer)</span><div class="seg" style="max-width:260px">${[58, 80].map(w => `<button class="${+st.receiptW === w ? 'on' : ''}" data-act="set" data-k="receiptW" data-v="${w}">${w} mm</button>`).join('')}</div></div>
       ${sw('autoPrint', "Sotuvdan keyin chekni avtomatik chop etish")}</div></div>
+    ${devCardHTML()}
     <div class="card"><div class="card-h"><h3>Valyuta</h3></div><div class="grid2"><label class="fld"><span>Dollar kursi (1$ = so'm)</span><div class="row-gap" style="flex-wrap:nowrap"><input class="inp num" value="${st.rate}" readonly><button class="btn" data-act="rate">${I.edit}</button></div></label>
       <label class="fld"><span>Dollar narxlarni yaxlitlash</span><select class="inp" data-set="round">${[1, 100, 500, 1000].map(v => `<option value="${v}" ${+st.round === v ? 'selected' : ''}>${v === 1 ? "Yaxlitlamaslik" : money(v) + " so'mgacha"}</option>`).join('')}</select></label></div>
       <p class="help">${st.rateAt ? 'Kurs yangilangan: ' + fmtDT(st.rateAt) + '. ' : ''}Dollarda narxlangan mahsulotlar kassada shu kurs bo'yicha so'mga o'tadi. Mijoz dollarda to'lasa ham shu kurs ishlatiladi.</p></div>
@@ -346,40 +357,27 @@ VIEWS.sozlamalar = () => {
       <div class="row-gap" style="flex-wrap:nowrap"><input class="inp" type="password" placeholder="${st.botToken ? 'Yangi token (almashtirish uchun)' : 'Bot token: 123456789:AAE…'}" data-bind="botTok" value="${esc(state.botTok)}" autocomplete="off"><button class="btn pri" data-act="bot-connect">${st.botToken ? 'Almashtirish' : 'Ulash'}</button></div>
       <div style="display:flex;flex-direction:column;gap:8px;margin-top:12px">${sw('tgReceipt', 'Sotuv va to\'lovlardan keyin mijozga Telegramda chek yuborish')}${sw('tgLow', "Kam qoldiq haqida adminlarga xabar")}
       ${st.botToken ? `<label class="switch"><input type="checkbox" data-chg="bot-off" ${LS.get('bot_off') ? '' : 'checked'}> Shu qurilma botga javob bersin</label><button class="btn sm ghost" data-act="bot-remove" style="align-self:flex-start">Botni uzish</button>` : ''}</div></div></details>
-    <div class="card"><div class="card-h"><h3>Server (ma'lumotlar bazasi)</h3></div>
-      ${Store.mode === 'cloud' ? `<p style="margin:0 0 10px">${I.check} Ulangan: <b>${esc(Store.projectId)}</b>. Barcha telefon va kompyuterlar shu serverdan foydalanadi, internet bo'lmasa ma'lumot qurilmada saqlanib, keyin yuboriladi.</p>` : `<p class="help" style="margin-top:0">Hozir ma'lumotlar faqat shu qurilmada. Bir nechta qurilmada birga ishlash uchun Firebase serverini ulang.</p>`}
-      <div class="row-gap">${!EMBEDDED_FIREBASE_CONFIG ? `<button class="btn" data-act="fb-connect">${I.cloud} ${fb ? 'Boshqa serverga ulash' : 'Serverni ulash'}</button>` : ''}${fb ? `<button class="btn" data-act="fb-link">${I.link} Ulanish havolasi</button><button class="btn" data-act="fb-migrate">${I.refresh} Lokal yozuvlarni yuklash</button>` : ''}${fb && !EMBEDDED_FIREBASE_CONFIG ? `<button class="btn ghost danger" data-act="fb-disconnect">Uzish</button>` : ''}</div></div>
-    <div class="card"><div class="card-h"><h3>Zaxira nusxa</h3></div><p class="help" style="margin-top:0">Har kuni avtomatik zaxira (14 kun) shu qurilmada saqlanadi. Qo'shimcha xavfsizlik uchun vaqti-vaqti bilan faylga yuklab oling.</p>
+    <div class="card" id="srv-card">${srvCardHTML()}</div>
+    <div class="card"><div class="card-h"><h3>Zaxira nusxa</h3></div><p class="help" style="margin-top:0">Har kuni avtomatik zaxira (14 kun) shu qurilmada saqlanadi. Qo'shimcha xavfsizlik uchun vaqti-vaqti bilan faylga yuklab oling.</p>${Host.app ? `<p class="help ${LS.get('file_err') ? 'bad' : ''}" id="bk-file">${LS.get('file_err') ? `Kunlik zaxira fayli yozilmadi: ${esc(LS.get('file_err'))}` : LS.get('file_path') ? `Kunlik fayl: <b>${esc(LS.get('file_path'))}</b> (${fmtDT(+LS.get('file_at'))})` : 'Kunlik fayl birinchi yozuvlardan keyin yoziladi'}</p>` : ''}
       <div class="row-gap"><button class="btn" data-act="bk-download">${I.down} Yuklab olish</button><button class="btn" data-act="bk-import">${I.up} Fayldan tiklash</button><button class="btn ghost" data-act="bk-list">${I.history} Avtomatik zaxiralar</button></div></div>
-    <div class="card"><div class="card-h"><h3>Ilova</h3></div><dl class="kv"><dt>Versiya</dt><dd>${APP_VERSION}${typeof Upd !== 'undefined' && Upd.available ? ` → <b class="gold">${esc(Upd.info.version)}</b>` : ''}</dd><dt>Ma'lumotlar sxemasi</dt><dd>${st.schema || 1}</dd><dt>Rejim</dt><dd>${Store.mode === 'cloud' ? 'Server + offline kesh' : 'Lokal'}</dd></dl>
+    <div class="card"><div class="card-h"><h3>Ilova</h3></div><dl class="kv"><dt>Versiya</dt><dd>${APP_VERSION}${typeof Upd !== 'undefined' && Upd.available ? ` → <b class="gold">${esc(Upd.info.version)}</b>` : ''}</dd><dt>Ma'lumotlar sxemasi</dt><dd>${st.schema || 1}</dd><dt>Rejim</dt><dd>${Sync.on ? 'Qurilma + server' : 'Shu qurilmada'}</dd></dl>
       <div class="row-gap" style="margin-top:10px"><button class="btn" data-act="upd-check">${I.refresh} Yangilanishni tekshirish</button>${typeof Upd !== 'undefined' && Upd.available ? `<button class="btn pri" data-act="upd-apply">${I.sparkle} Yangilash</button>` : ''}<button class="btn ghost" data-act="theme">${I.sun} Mavzu</button><button class="btn ghost" data-act="my-pin">${I.edit} Mening PIN</button></div>
       ${typeof Upd !== 'undefined' && Upd.info?.log?.length ? `<details style="margin-top:12px"><summary>O'zgarishlar tarixi</summary>${Upd.info.log.map(v => `<div style="margin-top:8px"><b>${esc(v.v)}</b> <span class="muted small">${esc(v.date || '')}</span><ul class="help" style="margin:4px 0;padding-left:18px">${(v.notes || []).map(n => `<li>${esc(n)}</li>`).join('')}</ul></div>`).join('')}</details>` : ''}</div>
   </div></div>`;
 };
-function smsCardHTML(){
-  const st = S(), mode = st.smsMode || 'manual', sw = (k, label) => `<label class="switch"><input type="checkbox" data-set-bool="${k}" ${st[k] ? 'checked' : ''}> ${label}</label>`;
-  const last = derive().sales.find(x => x.clientId), sample = last ? smsSaleText(last) : gsmText((st.smsTpl || DEFAULT_SMS_TPL).replace(/\{(\w+)\}/g, (m, k) => ({dokon: st.shop, chek: '#12', sana: '28.11 14:05', jami: '225 435', tolandi: '100 000', qarz: '125 435', nasiya: " Nasiya 125 435 so'm, muddat 05.12. Umumiy qarz 125 435 so'm.", muddat: '05.12', umumiy_qarz: '125 435', mahsulotlar: 'Ip neylon 40 2, Yelim 1,5 kg', tel: st.phone, mijoz: 'Akmal aka'})[k] ?? m));
-  const pr = smsParts(sample), ok = Sms.auto();
-  return `<div class="card"><div class="card-h"><h3>SMS xabarnoma (telefon raqamingizdan)</h3>${mode === 'auto' ? (ok ? `<span class="pill good">${I.check} Sozlangan</span>` : `<span class="pill warn">Sozlanmagan</span>`) : ''}</div>
-    <div class="seg" style="margin-bottom:10px">${[['auto', 'Avtomatik'], ['manual', 'Bir bosishda'], ['off', "O'chiq"]].map(([v, l]) => `<button class="${mode === v ? 'on' : ''}" data-act="set" data-k="smsMode" data-v="${v}">${l}</button>`).join('')}</div>
-    ${mode === 'auto' ? `<p class="help" style="margin-top:0">Har sotuvdan keyin SMS do'kondagi Android telefonning SIM kartasidan, ya'ni <b>sizning raqamingizdan</b> o'zi ketadi. Internet bo'lmasa navbatda turadi va keyin yuboriladi.</p>
-      <ol class="help" style="padding-left:18px;margin:0 0 10px"><li>Do'kondagi Android telefonga (SIM karta bilan) <b>httpSMS</b> ilovasini o'rnating — Google Play yoki httpsms.com.</li><li><b>httpsms.com</b> saytiga va ilovaga bir xil Google hisobi bilan kiring, ilovaga SMS ruxsatini bering.</li><li>httpsms.com → <b>Settings</b> dagi API kalitni nusxalab pastga qo'ying, telefon raqamini yozing.</li><li>«Sinov SMS» tugmasini bosing.</li></ol>
-      <div class="grid2"><label class="fld"><span>SMS ketadigan raqam (SIM)</span><input class="inp" type="tel" data-set="smsFrom" value="${esc(st.smsFrom ? fmtPhone(st.smsFrom) : '')}" placeholder="+998 99 302 99 97"></label>
-      <label class="fld"><span>httpSMS API kalit</span><input class="inp" type="password" data-set="smsKey" value="${esc(st.smsKey || '')}" placeholder="API key" autocomplete="off"></label></div>
-      <div class="row-gap" style="margin-top:10px"><button class="btn pri" data-act="sms-test" ${ok ? '' : 'disabled'}>${I.send} Sinov SMS</button></div>`
-    : mode === 'manual' ? `<p class="help" style="margin-top:0">Sotuvdan keyin ekranda katta yashil «Mijozga SMS yuborish» tugmasi chiqadi: bosasiz — telefonning SMS ilovasi tayyor matn bilan ochiladi, «Yuborish»ni bosasiz. SMS shu telefon raqamidan ketadi. Sotuvlar tarixidagi chekdan ham qayta yuborish mumkin.</p>` : `<p class="help" style="margin-top:0">SMS yuborilmaydi.</p>`}
-    ${mode !== 'off' ? `<div style="display:flex;flex-direction:column;gap:8px;margin-top:12px">${sw('smsReceipt', 'Har bir sotuvdan keyin mijozga SMS (chek)')}${mode === 'auto' ? sw('smsDebt', "Qarz to'langanda mijozga SMS") + sw('smsLow', 'Mahsulot kam qolsa administratorga SMS') : ''}</div>
-    <details style="margin-top:12px"><summary>SMS matni</summary><textarea class="inp" data-set="smsTpl" rows="3" style="margin-top:8px" data-noenter="1" placeholder="${esc(DEFAULT_SMS_TPL)}">${esc(st.smsTpl || '')}</textarea>
-      <p class="help">O'zgaruvchilar: {dokon} {chek} {sana} {jami} {tolandi} {qarz} {nasiya} {muddat} {umumiy_qarz} {mahsulotlar} {mijoz} {tel}</p></details>
-    <div class="mini" style="margin-top:10px"><div class="k">Namuna · ${pr.len} belgi · ${pr.parts} ta SMS${pr.gsm ? '' : " (kirill harflari bo'lsa SMS qisqaroq)"}</div><div style="font-size:13.5px;margin-top:4px">${esc(sample)}</div></div>` : ''}</div>`;
-}
-function openSmsTest(){
-  const u = Session.user;
-  formModal({title: 'Sinov SMS', cls: 'sm', ok: 'Yuborish', okIcon: I.send, body: `<label class="fld"><span>Qaysi raqamga</span><input class="inp" id="st-ph" type="tel" value="${esc(u?.phone ? fmtPhone(u.phone) : '+998 ')}" autofocus></label><p class="help">SMS ${esc(fmtPhone(Sms.cfg().from))} raqamidan ketadi.</p>`, onOk: (el, m) => {
-    const ph = fv(el, 'st-ph'), btn = $('[data-x="ok"]', el); btn.disabled = true; btn.textContent = 'Yuborilmoqda…';
-    Sms.send(ph, gsmText(`${S().shop}: sinov SMS. Dastur SMS yuborishga tayyor.`)).then(() => { toast('SMS yuborildi ✓ Telefoningizni tekshiring', 'good'); closeModal(m) }).catch(e => { toast('Yuborilmadi: ' + e.message, 'bad'); btn.disabled = false; btn.textContent = 'Yuborish' });
-    return false;
-  }});
+// faqat shu kompyuter yoki telefonga tegishli sozlamalar (serverga yuborilmaydi)
+function devCardHTML(){
+  const seg = (act, xs, on, k = '') => `<div class="seg wrap">${xs.map(([v, l]) => `<button class="${String(v) === String(on) ? 'on' : ''}" data-act="${act}" data-v="${v}"${k}>${l}</button>`).join('')}</div>`;
+  const sw = (chg, on, l) => `<label class="switch"><input type="checkbox" data-chg="${chg}" ${on ? 'checked' : ''}> ${l}</label>`;
+  const edge = (k, l) => `<div class="fld"><span>${l}</span><div class="stp"><button class="icon-btn" data-act="prn-e" data-k="${k}" data-v="-1" aria-label="Kamaytirish">${I.minus}</button><b>${Printer[k]} mm</b><button class="icon-btn" data-act="prn-e" data-k="${k}" data-v="1" aria-label="Ko'paytirish">${I.plus}</button></div></div>`;
+  if (Host.win && !Host.prns) Host.printers().then(() => state.view === 'sozlamalar' && renderView());
+  return `<div class="card" id="dev"><div class="card-h"><h3>Shu qurilma</h3></div><div style="display:flex;flex-direction:column;gap:12px">
+    ${Host.app ? sw('win-full', Host.inf.full, "To'liq ekranda ishlasin") : ''}${Host.win ? `${sw('win-auto', Host.inf.auto, "Kompyuter yonganda o'zi ochilsin")}<div class="fld"><span>Yozuv va tugmalar kattaligi</span>${seg('win-zoom', [.8, .9, 1, 1.1, 1.25, 1.5].map(v => [v, Math.round(v * 100) + '%']), Host.inf.zoom || 1)}</div>` : ''}
+    ${Keys.soft ? '' : `<div class="fld"><span>Ekran klaviaturasi</span>${seg('kbd-set', [['avto', 'Avto'], ['doim', 'Doim'], ['yoq', "Yo'q"]], Keys.mode)}<p class="help" style="margin:0">Avto: maydonga barmoq bilan bosilganda chiqadi. Barmoq bilan bosganda chiqmasa «Doim»ni tanlang.</p></div>`}
+    ${Host.win ? `<label class="fld"><span>Chek printeri</span><select class="inp" data-chg="prn"><option value="">Kompyuterdagi asosiy printer</option>${(Host.prns || []).map(x => `<option value="${esc(x.name)}" ${x.name === Printer.name ? 'selected' : ''}>${esc(x.name)}</option>`).join('')}</select></label>` : ''}
+    <div class="fld"><span>Chek qog'ozi</span>${seg('prn-w', [[58, '58 mm'], [80, '80 mm'], [210, 'A4']], Printer.w)}</div>
+    <div class="grid2">${edge('l', "Chap chetdan bo'sh joy")}${edge('r', "O'ng chetdan bo'sh joy")}</div>
+    <div class="row-gap"><button class="btn" data-act="prn-test">${I.printer} Sinov cheki</button><span class="help" style="flex:1;min-width:180px;margin:0">Yozuvning cheti kesilsa o'sha tomonni ko'paytiring.</span></div></div></div>`;
 }
 function openRate(){
   const st = S();
@@ -389,17 +387,34 @@ function openRate(){
     toast('Kurs: 1$ = ' + money(v), 'good');
   }});
 }
-function openFbConnect(){
-  formModal({title: 'Firebase serverga ulash', ok: 'Ulash', okIcon: I.cloud, body: `<ol class="help" style="padding-left:18px;margin-top:0"><li><b>console.firebase.google.com</b> → yangi loyiha.</li><li><b>Firestore Database</b> → Create database.</li><li><b>Authentication</b> → Sign-in method → <b>Anonymous</b>ni yoqing.</li><li>Project settings → Your apps → Web (&lt;/&gt;) → config'ni nusxalab pastga qo'ying.</li></ol><textarea class="inp" id="fb-cfg" rows="8" data-noenter="1" placeholder='const firebaseConfig = { apiKey: "...", projectId: "...", appId: "..." };'></textarea>`, onOk: el => {
-    const cfg = parseFbConfig(fv(el, 'fb-cfg')); if (!cfg) { toast("Config topilmadi — apiKey va projectId bo'lishi kerak", 'bad'); return false }
-    LS.set('fb_config', JSON.stringify(cfg)); LS.del('force_local'); if (!LS.get('shop_key')) LS.set('shop_key', (uid() + uid() + uid()).replace(/[^a-z0-9]/g, ''));
-    logEv('server', `Server ulandi: ${cfg.projectId}`); toast('Ulanmoqda…'); setTimeout(() => location.reload(), 400);
-  }});
+/* ---------- server ---------- */
+function srvCardHTML(){
+  const h = t => `<div class="card-h"><h3>Server</h3>${t}</div>`;
+  if (!Sync.on) return `${h('')}<p class="help" style="margin-top:0">Hozir yozuvlar faqat shu qurilmada. Ulasangiz do'kon bilan bir nechta kompyuter va telefon birga ishlaydi, Usluga va Zakatovka do'kondan mol oladi, rahbar hammasini bitta oynada ko'radi. Internet uzilsa ham sotuv to'xtamaydi.</p>
+    <button class="btn pri" data-act="srv-connect">${I.cloud} PASO serveriga ulash</button>`;
+  const net = navigator.onLine, st = Sync.err ? ['bad', Sync.err[0].toUpperCase() + Sync.err.slice(1)] : !Sync.full ? ['warn', `Yozuvlar yuklanmoqda: ${money(Sync.got)} ta`] : !net || !Sync.ok ? ['warn', net ? 'Serverga ulanmoqda…' : "Internet yo'q, yozuvlar shu qurilmada saqlanmoqda"] : ['good', 'Ulangan, hamma yozuv serverda'];
+  return `${h(Sync.kind === 'own' ? `<span class="muted small">${esc(Sync.to.cfg.projectId)}</span>` : '')}<p class="srv-st ${Sync.wait && st[0] === 'good' ? 'warn' : st[0]}">${st[0] === 'good' && !Sync.wait ? I.check : I.cloud}<span>${Sync.wait && st[0] === 'good' ? 'Ulangan, yuborilmoqda' : esc(st[1])}${Sync.wait ? ` · yuborilmagani ${money(Sync.wait)} ta` : ''}</span></p>
+    ${Sync.devs().length ? `<div class="list" style="margin-bottom:12px">${Sync.devs().map(d => `<div class="row"><div class="av">${d.n}</div><div class="row-main"><div class="row-t">${esc(d.name)}${d.me ? ' <span class="muted">(shu qurilma)</span>' : ''}</div><div class="row-s">${d.n > 1 ? `chek raqami 12/${d.n} ko'rinishida` : 'chek raqami oddiy'} · ${dayKey(d.at) === todayKey() ? 'bugun ishlagan' : 'oxirgi marta ' + fmtDate(d.at)}</div></div></div>`).join('')}</div>` : ''}
+    <div class="row-gap">${Sync.err ? `<button class="btn pri" data-act="srv-connect">${I.refresh} Qayta ulash</button>` : ''}${Sync.kind === 'own' ? `<button class="btn" data-act="srv-connect">${I.cloud} PASO serveriga o'tish</button><button class="btn" data-act="fb-link">${I.link} Ulanish havolasi</button>` : ''}<button class="btn ghost danger" data-act="srv-off">Uzish</button></div>`;
 }
-function parseFbConfig(txt){
-  try { const j = JSON.parse(txt); if (j.apiKey && j.projectId) return j } catch {}
-  const o = {}; for (const k of ['apiKey', 'authDomain', 'projectId', 'storageBucket', 'messagingSenderId', 'appId', 'measurementId']) { const m = txt.match(new RegExp(k + `\\s*["']?\\s*:\\s*["']([^"']+)["']`)); if (m) o[k] = m[1] }
-  return o.apiKey && o.projectId ? o : null;
+function openConnect(){
+  let login = '', pass = ''; const err = t => { const e = $('#sv-err'); if (e) e.textContent = t };
+  const go = async (el, opt) => {
+    const b = $('[data-x="ok"]', el), was = b.innerHTML; b.disabled = true; b.textContent = 'Ulanmoqda…'; err(''); $$('[data-both],[data-force]', el).forEach(x => x.disabled = true);
+    try { await Sync.connect(login, pass, opt); LS.set('flash', Store.all('dk_employees').length ? 'Serverga ulandi' : 'Serverga ulandi, yozuvlar yuklanmoqda'); reopen() }
+    catch (e) {
+      b.disabled = false; b.innerHTML = was; const x = $('#sv-body', el);
+      if (e.code === 'both') { b.classList.add('hide'); x.innerHTML = `<p style="margin:0 0 12px"><b>Serverda ham, shu qurilmada ham do'kon yozuvlari bor.</b> Nima qilamiz?</p>
+        <button class="btn block pick" data-both="merge"><b>Birlashtirish</b><span>Ikkala tomondagi yozuv ham qoladi. Bir yozuv ikkalasida bo'lsa, oxirgi o'zgartirilgani olinadi.</span></button>
+        <button class="btn block pick" data-both="server"><b>Serverdagisini olish</b><span>Shu qurilmadagi yozuvlar o'rniga serverdagisi keladi. Hozirgisi zaxira nusxaga saqlab qo'yiladi.</span></button><p class="bad small" id="sv-err"></p>`; el.dataset.opt = JSON.stringify(opt || {}) }
+      else if (e.code === 'busy') { b.classList.add('hide'); x.innerHTML = `<p style="margin:0 0 12px">${esc(e.message)}.</p><button class="btn block" data-force="1">Baribir ulash</button><p class="bad small" id="sv-err"></p>`; el.dataset.opt = JSON.stringify(opt || {}) }
+      else { $$('[data-both],[data-force]', el).forEach(z => z.disabled = false); err(e.message) }
+    }
+  };
+  formModal({title: 'PASO serveriga ulash', cls: 'sm', ok: 'Ulash', okIcon: I.cloud, body: `<div id="sv-body"><p class="help" style="margin-top:0">PASO Uslugadagi <b>rahbar</b> login va parolini yozing. Ular faqat hozir ishlatiladi, bu qurilmada saqlanmaydi.</p>
+    <div style="display:flex;flex-direction:column;gap:10px"><label class="fld"><span>Login</span><input class="inp" id="sv-login" autocapitalize="none" autocomplete="off" spellcheck="false" autofocus></label><label class="fld"><span>Parol</span><input class="inp" id="sv-pass" type="password" autocomplete="off"></label></div><p class="bad small" id="sv-err"></p></div>`,
+    onMount: el => el.addEventListener('click', e => { const o = JSON.parse(el.dataset.opt || '{}'), t = e.target.closest('[data-both],[data-force]'); if (t) go(el, t.dataset.both ? {...o, both: t.dataset.both} : {...o, force: true}) }),
+    onOk: async el => { login = fv(el, 'sv-login'); pass = $('#sv-pass', el).value; await go(el); return false }});
 }
 async function openSnapshots(){
   const rows = (await IDB.entries('snapshots')).sort((a, b) => b[0].localeCompare(a[0]));
@@ -421,10 +436,10 @@ async function botConnect(t){
 }
 
 /* ===================== faoliyat jurnali ===================== */
-const LOG_LBL = {kirish: ['Kirish', 'user'], xavf: ['Xavf', 'alert'], ochirish: ["O'chirish", 'trash'], qaytarish: ['Qaytarish', 'ret'], chegirma: ['Chegirma', 'percent'], narx: ['Narx', 'tag'], nasiya: ['Nasiya', 'book'], muddat: ['Muddat', 'cal'], ombor: ['Ombor', 'box'], kurs: ['Kurs', 'dollar'], hodim: ['Hodim', 'user'], ruxsat: ['Ruxsat', 'shield'], zaxira: ['Zaxira', 'db'], server: ['Server', 'cloud'], sozlama: ['Sozlama', 'gear'], tuzatish: ['Tuzatish', 'refresh']};
+const LOG_LBL = {kirish: ['Kirish', 'user'], xavf: ['Xavf', 'alert'], ochirish: ["O'chirish", 'trash'], qaytarish: ['Qaytarish', 'ret'], chegirma: ['Chegirma', 'percent'], narx: ['Narx', 'tag'], nasiya: ['Nasiya', 'book'], sherik: ['Usluga va Zakatovka', 'swap'], muddat: ['Muddat', 'cal'], ombor: ['Ombor', 'box'], kurs: ['Kurs', 'dollar'], hodim: ['Hodim', 'user'], ruxsat: ['Ruxsat', 'shield'], zaxira: ['Zaxira', 'db'], server: ['Server', 'cloud'], sozlama: ['Sozlama', 'gear'], tuzatish: ['Tuzatish', 'refresh']};
 function openLog(){
   let f = '', lim = 150;
-  const html = () => { const all = Store.all('dk_log').sort((a, b) => b.at - a.at), xs = all.filter(l => !f || l.type === f); return `<div class="chips" style="margin-bottom:10px"><button class="chip ${!f ? 'on' : ''}" data-x="f" data-v="">Hammasi</button>${['xavf', 'ochirish', 'qaytarish', 'narx', 'chegirma', 'nasiya', 'kirish'].map(k => `<button class="chip ${f === k ? 'on' : ''}" data-x="f" data-v="${k}">${LOG_LBL[k][0]}</button>`).join('')}</div>${xs.length ? `<div class="list">${xs.slice(0, lim).map(l => `<div class="row" style="cursor:default"><div class="av" style="${l.type === 'xavf' || l.type === 'ochirish' ? 'background:var(--bad-s);color:var(--bad)' : ''}">${I[(LOG_LBL[l.type] || ['', 'info'])[1]]}</div><div class="row-main"><div class="row-t" style="white-space:normal">${esc(l.text)}</div><div class="row-s">${fmtDT(l.at)} · ${esc(empName(l.by) || '—')}</div></div></div>`).join('')}</div>${xs.length > lim ? `<button class="btn block" style="margin-top:10px" data-x="more">Yana ko'rsatish</button>` : ''}` : empty('history', "Hali yozuv yo'q")}` };
+  const html = () => { const all = Store.all('dk_log').sort((a, b) => b.at - a.at), xs = all.filter(l => !f || l.type === f); return `<div class="chips" style="margin-bottom:10px"><button class="chip ${!f ? 'on' : ''}" data-x="f" data-v="">Hammasi</button>${['xavf', 'ochirish', 'qaytarish', 'narx', 'chegirma', 'nasiya', 'sherik', 'kirish'].map(k => `<button class="chip ${f === k ? 'on' : ''}" data-x="f" data-v="${k}">${LOG_LBL[k][0]}</button>`).join('')}</div>${xs.length ? `<div class="list">${xs.slice(0, lim).map(l => `<div class="row" style="cursor:default"><div class="av" style="${l.type === 'xavf' || l.type === 'ochirish' ? 'background:var(--bad-s);color:var(--bad)' : ''}">${I[(LOG_LBL[l.type] || ['', 'info'])[1]]}</div><div class="row-main"><div class="row-t" style="white-space:normal">${esc(l.text)}</div><div class="row-s">${fmtDT(l.at)} · ${esc(empName(l.by) || '—')}</div></div></div>`).join('')}</div>${xs.length > lim ? `<button class="btn block" style="margin-top:10px" data-x="more">Yana ko'rsatish</button>` : ''}` : empty('history', "Hali yozuv yo'q")}` };
   openModal(`<div class="mh"><h2>Faoliyat jurnali</h2><button class="icon-btn" data-act="close" aria-label="Yopish">${I.x}</button></div><div class="mb" id="lg-b">${html()}</div>`, {onMount: (el) => {
     el.addEventListener('click', e => { const b = e.target.closest('[data-x]'); if (!b) return; if (b.dataset.x === 'f') { f = b.dataset.v; lim = 150 } if (b.dataset.x === 'more') lim += 300; $('#lg-b', el).innerHTML = html() });
   }});

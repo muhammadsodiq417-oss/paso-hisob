@@ -4,12 +4,8 @@
    core.js: yordamchilar, ma'lumotlar ombori (Firebase + offline), UI asoslari
    ===================================================================== */
 const APP_NAME = "PASO Do'kon";
-const APP_VERSION = '1.2.2';
+const APP_VERSION = '2.1.0';
 const SCHEMA = 3;   // 2: PIN-kodlar xeshlangan, 3: dollar yaxlitlash qaytimi tuzatildi
-// Firebase server sozlamasi (alohida "paso-dokon" loyihasi). null bo'lsa — lokal rejim.
-const EMBEDDED_FIREBASE_CONFIG = null;
-const FB_VERSION = '10.12.2';
-const FB_BASE = `https://www.gstatic.com/firebasejs/${FB_VERSION}`;
 const COLS = ['dk_products', 'dk_clients', 'dk_suppliers', 'dk_sales', 'dk_returns', 'dk_purchases', 'dk_moves', 'dk_cash', 'dk_debtpay', 'dk_employees', 'dk_settings', 'dk_log'];
 
 /* ===================== utils ===================== */
@@ -51,7 +47,7 @@ const WEEKDAYS = ['Yakshanba', 'Dushanba', 'Seshanba', 'Chorshanba', 'Payshanba'
 const longDay = k => { const d = keyToDate(k); return `${d.getDate()}-${MONTHS[d.getMonth()]}, ${WEEKDAYS[d.getDay()]}` };
 const shortDay = k => { const d = keyToDate(k); return `${d.getDate()}-${MON3[d.getMonth()]}` };
 const digits = s => String(s || '').replace(/\D/g, '');
-function normPhone(p){ let d = digits(p); if (!d) return ''; if (d.length === 9) d = '998' + d; return '+' + d }
+function normPhone(p){ let d = digits(p); if (!d || d === '998') return ''; if (d.length === 9) d = '998' + d; return '+' + d }
 function fmtPhone(p){ const d = digits(p); return d.length === 12 ? `+${d.slice(0, 3)} ${d.slice(3, 5)} ${d.slice(5, 8)} ${d.slice(8, 10)} ${d.slice(10)}` : (p || '') }
 const initials = n => (String(n || '?').trim().split(/\s+/).slice(0, 2).map(w => w[0]).join('') || '?').toUpperCase();
 const hue = s => { let h = 0; for (const c of String(s || '')) h = (h * 31 + c.charCodeAt(0)) % 360; return h };
@@ -71,6 +67,7 @@ const P = {
   zap: '<polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/>',
   phone2: '<rect x="5" y="2" width="14" height="20" rx="2"/><line x1="12" y1="18" x2="12.01" y2="18"/>',
   receipt: '<path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="16" y1="13" x2="8" y2="13"/><line x1="16" y1="17" x2="8" y2="17"/>',
+  power: '<path d="M18.36 6.64a9 9 0 1 1-12.73 0"/><line x1="12" y1="2" x2="12" y2="12"/>',
   printer: '<polyline points="6 9 6 2 18 2 18 9"/><path d="M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2"/><rect x="6" y="14" width="12" height="8"/>',
   chart: '<line x1="18" y1="20" x2="18" y2="10"/><line x1="12" y1="20" x2="12" y2="4"/><line x1="6" y1="20" x2="6" y2="14"/>',
   trend: '<polyline points="23 6 13.5 15.5 8.5 10.5 1 18"/><polyline points="17 6 23 6 23 12"/>',
@@ -125,50 +122,105 @@ const svgMark = (cls = '') => `<svg class="mk ${cls}" viewBox="${LG.mark.vb}" ar
 function logoH(cls = ''){ return `<svg class="lg-h ${cls}" viewBox="${LG.h.vb}" role="img" aria-label="PASO"><path class="lg-sole" pathLength="1" fill-rule="evenodd" d="${LG.h.sole}"/>${LG.h.letters.map((d, i) => `<path class="lg-l l${i}" fill-rule="evenodd" d="${d}"/>`).join('')}<path class="lg-tag" fill-rule="evenodd" d="${LG.h.tag}"/></svg>` }
 function logoSt(cls = ''){ const L = LG.st.letters; return `<svg class="lg-st ${cls}" viewBox="${LG.st.vb}" role="img" aria-label="PASO"><path class="lg-l l0" fill-rule="evenodd" d="${L[0]}"/><path class="lg-l l1" fill-rule="evenodd" d="${L[1]}"/><path class="lg-sole" pathLength="1" fill-rule="evenodd" d="${LG.st.sole}"/><path class="lg-l l2" fill-rule="evenodd" d="${L[2]}"/><path class="lg-tag" fill-rule="evenodd" d="${LG.st.tag}"/></svg>` }
 
+// Yozuvning faqat shu maydonlari almashadi: boshqa oyna yoki server o'sha paytda yozgan boshqa maydonlar joyida qoladi. '*' — yozuv butunlay almashadi
+const patchDoc = (cur, doc, fields) => { if (!cur || !fields || fields.includes('*')) return doc; const r = {...cur}; for (const f of fields) f in doc ? r[f] = doc[f] : delete r[f]; return r };
+// Serverdan kelgan yozuv (srv) shu qurilmadagisi (cur) bilan: hali yuborilmagan maydonlar (m) o'zimizniki, qolgani serverniki.
+// '~' — ulanishdan oldingi yozuv, qiymati o'shandagi updatedAt: qaysi biri yangiroq bo'lsa o'sha qoladi. left — navbatda qoladigan belgilar (null — hech narsa)
+function mergeDoc(cur, srv, m){
+  if (!cur) return {doc: srv};
+  if (m?.['*']) return {doc: cur};
+  let doc = srv, left;
+  if (m?.['~'] > (srv.updatedAt || 0)) doc = {...srv, ...cur};
+  else if (m) { const {'~': soft, ...own} = m, f = Object.keys(own); if (soft) left = f.length ? own : null; if (f.length) doc = patchDoc(srv, cur, f) }
+  return {doc: sameDoc(doc, cur) ? cur : doc, left};
+}
+const sameDoc = (a, b) => { const x = Object.keys(a); return x.length === Object.keys(b).length && x.every(k => a[k] === b[k] || (a[k] && b[k] && typeof a[k] === 'object' && JSON.stringify(a[k]) === JSON.stringify(b[k]))) };
+
 /* ===================== IndexedDB ===================== */
+// «docs» ombori kalitlari: ustun/id — yozuv; ~o/ustun/id — serverga yuborish navbati; ~m/kalit — moslash holati.
+// (Baza versiyasi 1 da qoldi: eski dastur bilan yonma-yon ochilsa ham bir-birini to'smaydi.)
 const IDB = {
-  db: null, mem: {docs: new Map(), snapshots: new Map()},
+  db: null, off: false, mem: {docs: new Map(), snapshots: new Map()},
   async open(){
-    try {
-      this.db = await new Promise((res, rej) => {
-        const r = indexedDB.open('paso-dokon', 1);
-        r.onupgradeneeded = () => { const d = r.result; for (const s of ['docs', 'snapshots']) if (!d.objectStoreNames.contains(s)) d.createObjectStore(s) };
-        r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error); r.onblocked = () => rej(new Error('blocked'));
-      });
-    } catch (e) { console.warn('IndexedDB yo\'q', e); this.db = null }
+    const db = await withTimeout(new Promise((res, rej) => {
+      const r = indexedDB.open('paso-dokon', 1);
+      r.onupgradeneeded = () => { for (const s of ['docs', 'snapshots']) if (!r.result.objectStoreNames.contains(s)) r.result.createObjectStore(s) };
+      r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error);
+    }), 20000, 'baza ochilmadi');
+    db.onversionchange = () => { db.close(); this.db = null }; db.onclose = () => { this.db = null };
+    this.db = db;
   },
-  entries(store){
-    if (!this.db) return Promise.resolve([...this.mem[store].entries()]);
-    return new Promise((res, rej) => { const t = this.db.transaction(store, 'readonly'), s = t.objectStore(store); const k = s.getAllKeys(), v = s.getAll(); t.oncomplete = () => res(k.result.map((key, i) => [key, v.result[i]])); t.onerror = () => rej(t.error) });
+  // fn(ombor) — so'rovlar; natija: fn qaytargan so'rovniki. Ulanish uzilgan bo'lsa bir marta qayta ochadi.
+  async run(store, mode, fn, mem){
+    if (this.off) return mem(this.mem[store]);
+    for (let i = 0; ; i++) {
+      try {
+        if (!this.db) await this.open();
+        return await new Promise((res, rej) => {
+          const t = mode === 'r' ? this.db.transaction(store) : this.db.transaction(store, 'readwrite', {durability: 'strict'}), q = fn(t.objectStore(store));
+          t.oncomplete = () => res(q?.result); t.onerror = t.onabort = () => rej(t.error || new Error('yozilmadi'));
+        });
+      } catch (e) { if (i || e?.name === 'QuotaExceededError') throw e; this.db = null }
+    }
   },
-  get(store, key){
-    if (!this.db) return Promise.resolve(this.mem[store].get(key));
-    return new Promise((res, rej) => { const t = this.db.transaction(store, 'readonly'); const g = t.objectStore(store).get(key); t.oncomplete = () => res(g.result); t.onerror = () => rej(t.error) });
+  async entries(store, pre = ''){
+    if (this.off) return [...this.mem[store]].filter(e => e[0].startsWith(pre));
+    const rg = pre ? IDBKeyRange.bound(pre, pre + '\uffff') : undefined; let k, v;
+    await this.run(store, 'r', o => { k = o.getAllKeys(rg); v = o.getAll(rg) });
+    return k.result.map((key, i) => [key, v.result[i]]);
   },
-  put(store, key, val){
-    if (!this.db) { this.mem[store].set(key, val); return Promise.resolve() }
-    return new Promise((res, rej) => { const t = this.db.transaction(store, 'readwrite'); t.objectStore(store).put(val, key); t.oncomplete = () => res(); t.onerror = () => rej(t.error) });
+  keys(store, pre = ''){ return this.run(store, 'r', o => o.getAllKeys(pre ? IDBKeyRange.bound(pre, pre + '\uffff') : undefined), m => [...m.keys()].filter(k => k.startsWith(pre))) },
+  get(store, key){ return this.run(store, 'r', o => o.get(key), m => m.get(key)) },
+  put(store, key, val){ return this.run(store, 'w', o => { o.put(val, key) }, m => { m.set(key, val) }) },
+  del(store, key){ return this.run(store, 'w', o => { o.delete(key) }, m => { m.delete(key) }) },
+  // Yozuvlar va yuborish navbati bitta tranzaksiyada: yo hammasi, yo hech biri. list — [{col, doc, fields}]
+  // Navbatga faqat qurilma serverga ulangan bo'lsa tushadi (~m/on): buni shu yerning o'zi biladi, hamma oynada bir xil
+  write(list){
+    const mark = new Map(), tok = uid(), key = x => x.col + '/' + x.doc.id;
+    for (const x of list) { const k = '~o/' + key(x), m = mark.get(k) || {}; for (const f of x.fields) m[f] = tok; mark.set(k, m) }
+    return this.run('docs', 'w', o => {
+      for (const x of list) { const g = o.get(key(x)); g.onsuccess = () => o.put(patchDoc(g.result, x.doc, x.fields), key(x)) }
+      const on = o.get('~m/on'); on.onsuccess = () => { if (on.result) for (const [k, m] of mark) { const g = o.get(k); g.onsuccess = () => o.put({...(g.result || {}), ...m}, k) } };
+    }, D => {
+      for (const x of list) D.set(key(x), patchDoc(D.get(key(x)), x.doc, x.fields));
+      if (D.get('~m/on')) for (const [k, m] of mark) D.set(k, {...(D.get(k) || {}), ...m});
+    });
   },
-  del(store, key){
-    if (!this.db) { this.mem[store].delete(key); return Promise.resolve() }
-    return new Promise((res, rej) => { const t = this.db.transaction(store, 'readwrite'); t.objectStore(store).delete(key); t.oncomplete = () => res(); t.onerror = () => rej(t.error) });
+  // Serverdan kelgan yozuvlar: yuborilmagan maydonlarimiz ustida qoladi. meta — [[kalit, qiymat | null]]. Natija: o'zgargan yozuvlar
+  async merge(list, meta = []){
+    let out = [];
+    const put = (k, col, cur, r, set, del) => { if (r.doc !== cur) { set(k, r.doc); out.push({col, doc: r.doc}) } if (r.left !== undefined) r.left ? set('~o/' + k, r.left) : del('~o/' + k) };
+    await this.run('docs', 'w', o => {
+      out = [];
+      for (const {col, doc} of list) { const k = col + '/' + doc.id, a = o.get(k), b = o.get('~o/' + k); b.onsuccess = () => put(k, col, a.result, mergeDoc(a.result, doc, b.result), (k, v) => o.put(v, k), k => o.delete(k)) }
+      for (const [k, v] of meta) v === null ? o.delete('~m/' + k) : o.put(v, '~m/' + k);
+    }, D => {
+      for (const {col, doc} of list) { const k = col + '/' + doc.id, a = D.get(k); put(k, col, a, mergeDoc(a, doc, D.get('~o/' + k)), (k, v) => D.set(k, v), k => D.delete(k)) }
+      for (const [k, v] of meta) v === null ? D.delete('~m/' + k) : D.set('~m/' + k, v);
+    });
+    return out;
+  },
+  // navbatdagi yozuvlar belgilari bilan: [[kalit, belgilar, yozuv]] — ikkalasi bitta tranzaksiyadan, biri eskirib qolmaydi
+  async outbox(keys){
+    let q = [];
+    await this.run('docs', 'r', o => { q = keys.map(k => [k, o.get('~o/' + k), o.get(k)]) }, D => { q = keys.map(k => [k, {result: D.get('~o/' + k)}, {result: D.get(k)}]) });
+    return q.map(([k, a, b]) => [k, a.result, b.result]).filter(x => x[1] && x[2]);
+  },
+  // serverga yetgan maydonlar navbatdan chiqadi; yuborilayotganda qayta o'zgargani qoladi. sent — [[ustun/id, {maydon: belgi}]]
+  ack(sent){
+    const left = (cur, m) => { const r = {}; for (const f in cur) if (cur[f] !== m[f]) r[f] = cur[f]; return Object.keys(r).length ? r : null };
+    return this.run('docs', 'w', o => { for (const [k, m] of sent) { const g = o.get('~o/' + k); g.onsuccess = () => { if (!g.result) return; const r = left(g.result, m); r ? o.put(r, '~o/' + k) : o.delete('~o/' + k) } } },
+      D => { for (const [k, m] of sent) { const r = left(D.get('~o/' + k) || {}, m); r ? D.set('~o/' + k, r) : D.delete('~o/' + k) } });
   },
 };
 
 /* ===================== ma'lumotlar ombori ===================== */
-function getFbConfig(){
-  if (LS.get('force_local') === '1') return null;
-  if (EMBEDDED_FIREBASE_CONFIG) return EMBEDDED_FIREBASE_CONFIG;
-  const c = LS.json('fb_config', null); return c && c.apiKey && c.projectId ? c : null;
-}
+// Avval qurilma: yozuv doim shu qurilmaning bazasiga tushadi va dastur doim undan ochiladi.
+// Serverga ko'chirish (Sync) alohida — internet bo'lmasa ham sotuv to'xtamaydi.
+const reopen = async () => { await Store.flush(); location.reload() };
 const Store = {
-  mode: 'local', fallback: false, ready: false, ver: 0,
+  ready: false, ver: 0, lost: '', chan: null, _q: new Map(), _fly: new Map(), _t: null,
   data: Object.fromEntries(COLS.map(c => [c, new Map()])),
-  loaded: new Set(), synced: new Set(), pending: new Set(),
-  cloudError: null, fb: null, projectId: null, unsubs: [], listenErr: null, shop: null,
-  // Serverda ma'lumotlar «dokon/<maxfiy kalit>/...» ichida: kalitni bilmagan odam o'qiy olmaydi
-  colRef(col){ const {fs, db} = this.fb; return this.shop ? fs.collection(db, 'dokon', this.shop, col) : fs.collection(db, col) },
-  docRef(col, id){ const {fs, db} = this.fb; return this.shop ? fs.doc(db, 'dokon', this.shop, col, id) : fs.doc(db, col, id) },
   all(col){ const out = []; for (const d of this.data[col].values()) if (!d.deleted) out.push(d); return out },
   get(col, id){ return id ? this.data[col].get(id) : undefined },
   save(col, patch, opt = {}){
@@ -177,97 +229,61 @@ const Store = {
     const p = {...patch, updatedAt: now, updatedBy: Session.id || null};
     if (!prev) { p.createdAt = p.createdAt || now; p.dev = DEVICE_ID }
     const merged = {...(prev || {}), ...p};
-    this.data[col].set(p.id, merged);
-    this.write(col, p.id, this.mode === 'cloud' ? p : merged);
+    this.data[col].set(p.id, merged); this.queue(col, merged, Object.keys(p));
     if (!opt.silent) { this.ver++; scheduleRender(); Backup.soon() }
     return merged;
   },
   remove(col, id){ return this.save(col, {id, deleted: true, deletedAt: Date.now()}) },
-  rawWrite(col, doc){ this.data[col].set(doc.id, doc); this.ver++; this.write(col, doc.id, doc) },
-  write(col, id, obj){
-    const clean = JSON.parse(JSON.stringify(obj));
-    if (this.mode === 'cloud') {
-      this.fb.fs.setDoc(this.docRef(col, id), clean, {merge: true}).catch(e => { console.error(e); toast('Serverga yozilmadi: ' + (e.code || e.message), 'bad') });
-    } else {
-      IDB.put('docs', col + '/' + id, clean).catch(e => toast('Saqlashda xato: ' + e.message, 'bad'));
-      if (this.fallback) LS.set('local_dirty', '1');
+  rawWrite(col, doc){ this.data[col].set(doc.id, doc); this.ver++; this.queue(col, doc, ['*']) },
+  // bir amalda saqlangan yozuvlar (sotuv + jurnal + sozlama) bitta tranzaksiyada yoziladi
+  queue(col, doc, fields){ this.mark(this._q, col, doc.id, fields); if (!this._t) this._t = Promise.resolve().then(() => this.flush()) },
+  mark(map, col, id, fields){ const k = col + '/' + id, x = map.get(k) || {col, id, fields: new Set()}; for (const f of fields) x.fields.add(f); map.set(k, x) },
+  // Navbatni yozadi va yozilayotganlarning hammasi bazaga tushguncha kutadi: dastur yopilishi yoki qayta ochilishidan oldin shu chaqiriladi
+  async flush(){ const q = this._q; this._q = new Map(); this._t = null; if (q.size) this._fly.set(q, this.put(q)); await Promise.all(this._fly.values()) },
+  async put(q){
+    const list = [...q.values()].map(x => ({col: x.col, doc: JSON.parse(JSON.stringify(this.data[x.col].get(x.id))), fields: [...x.fields]}));
+    try { await IDB.write(list); this._fly.delete(q); if (this.lost && !IDB.off && !this._q.size) { this.lost = ''; scheduleChrome() } }
+    catch (e) {   // yozilmagani navbatda qoladi: keyingi yozuv bilan yoki 3 soniyadan keyin qayta uriniladi
+      console.error(e); this._fly.delete(q); for (const x of q.values()) this.mark(this._q, x.col, x.id, x.fields);
+      this.lost = e?.name === 'QuotaExceededError' ? 'qurilmada joy qolmagan' : (e?.message || 'xato'); scheduleChrome(); setTimeout(() => this.flush(), 3000); return;
     }
+    this.tell(list); Sync.poke();
   },
-  async init(){
-    await IDB.open();
-    const cfg = getFbConfig();
-    if (cfg) {
-      try { await this.initCloud(cfg); return }
-      catch (e) { console.error(e); this.cloudError = e.message; this.fallback = true; this.mode = 'local' }
+  // serverdan kelgan yozuvlar: avval bazaga (kursori bilan birga), keyin ekranga va boshqa oynalarga
+  async merge(list, meta){ const r = await IDB.merge(list, meta); this.seen(r); this.tell(r) },
+  // hali bazaga tushmagan maydonlar: chetdan kelgan yozuv ularni bosib ketmaydi
+  unsaved(k){ let r; for (const q of [this._q, ...this._fly.keys()]) { const x = q.get(k); if (x) r = [...(r || []), ...x.fields] } return r },
+  // boshqa oynadan yoki serverdan kelgan yozuvlar ekranga. fields yo'q — yozuv to'liq keldi
+  seen(list){
+    let real = false;
+    for (const {col, doc, fields} of list) {
+      const m = this.data[col]; if (!m) continue; const cur = m.get(doc.id), own = cur && this.unsaved(col + '/' + doc.id), d = patchDoc(cur, doc, fields);
+      m.set(doc.id, !own ? d : own.includes('*') ? cur : patchDoc(d, cur, own)); if (col !== 'dk_log' && !(col === 'dk_settings' && doc.id === 'botLease')) real = true;
     }
-    await this.initLocal();
+    if (real) { this.ver++; scheduleRender() }
   },
-  async initLocal(){
-    this.mode = 'local';
-    for (const [k, v] of await IDB.entries('docs')) { const i = k.indexOf('/'), col = k.slice(0, i); if (this.data[col] && v) this.data[col].set(v.id || k.slice(i + 1), v) }
-    COLS.forEach(c => { this.loaded.add(c); this.synced.add(c) });
-    this.ready = true; this.ver++;
-  },
-  async initCloud(cfg){
-    const [appM, fsM, authM] = await withTimeout(Promise.all([import(FB_BASE + '/firebase-app.js'), import(FB_BASE + '/firebase-firestore.js'), import(FB_BASE + '/firebase-auth.js')]), 20000, 'Firebase kutubxonasi yuklanmadi (internetni tekshiring)');
-    const app = appM.initializeApp(cfg, 'dokon');
-    let db;
-    try { db = fsM.initializeFirestore(app, {localCache: fsM.persistentLocalCache({tabManager: fsM.persistentMultipleTabManager()})}) }
-    catch (e) { console.warn('Doimiy kesh yoqilmadi', e); db = fsM.getFirestore(app) }
-    this.fb = {app, db, fs: fsM, auth: authM}; this.mode = 'cloud'; this.projectId = cfg.projectId; this.shop = LS.get('shop_key') || null;
-    try {
-      const auth = authM.getAuth(app);
-      const user = await withTimeout(new Promise(res => { const un = authM.onAuthStateChanged(auth, u => { un(); res(u) }) }), 6000, 'auth').catch(() => null);
-      if (!user && navigator.onLine) await withTimeout(authM.signInAnonymously(auth), 10000, 'auth').catch(e => console.warn('Anonim kirish:', e.code || e.message));
-      authM.onAuthStateChanged(auth, u => { if (u && this.listenErr) this.listen() });
-    } catch (e) { console.warn(e) }
-    this.listen();
-  },
+  // shu qurilmadagi boshqa oynalarga
+  tell(list){ if (list.length) this.chan?.postMessage({docs: list}) },
   listen(){
-    const {fs} = this.fb;
-    this.unsubs.forEach(u => u()); this.unsubs = []; this.listenErr = null; this.cloudError = null;
-    for (const col of COLS) {
-      const un = fs.onSnapshot(this.colRef(col), {includeMetadataChanges: true}, snap => {
-        let real = false;
-        for (const ch of snap.docChanges()) {
-          if (ch.type === 'removed') this.data[col].delete(ch.doc.id); else this.data[col].set(ch.doc.id, {...ch.doc.data(), id: ch.doc.id});
-          if (!(col === 'dk_settings' && ch.doc.id === 'botLease') && col !== 'dk_log') real = true;
-        }
-        const first = !this.loaded.has(col), wasSynced = this.synced.has(col), wasReady = this.ready;
-        this.loaded.add(col);
-        if (!snap.metadata.fromCache) this.synced.add(col);
-        if (snap.metadata.hasPendingWrites) this.pending.add(col); else this.pending.delete(col);
-        if (real) this.ver++;
-        if (!this.ready && this.loaded.size === COLS.length) this.ready = true;
-        if (this.ready && this.synced.size === COLS.length) Migrate.auto();
-        if (real || first || !wasReady || wasSynced !== this.synced.has(col)) scheduleRender(); else scheduleChrome();
-      }, err => {
-        console.error(col, err); this.listenErr = err;
-        this.cloudError = err.code === 'permission-denied' ? "Serverga ruxsat yo'q (Firestore qoidalari)" : (err.code || err.message);
-        this.loaded.add(col); if (this.loaded.size === COLS.length) this.ready = true; scheduleRender();
-      });
-      this.unsubs.push(un);
-    }
+    addEventListener('pageshow', e => { if (e.persisted) this.load().then(() => { this.ver++; scheduleRender() }) });
+    if (!window.BroadcastChannel) return;
+    this.chan = new BroadcastChannel('paso-dokon');
+    this.chan.onmessage = e => { const m = e.data || {}; if (m.reload) return reopen(); if (m.docs) { this.seen(m.docs); Lead.work(m.docs) } if (m.sync) Sync.mirror(m.sync); if (m.ask && Lead.on) Sync.say({}) };
+    this.chan.postMessage({ask: 1});
+  },
+  async load(){ for (const [k, v] of await IDB.entries('docs')) { const i = k.indexOf('/'), m = this.data[k.slice(0, i)]; if (m && v) m.set(v.id || k.slice(i + 1), v) } },
+  async init(){
+    try { await IDB.open(); await this.load() } catch (e) { console.error(e); IDB.off = true; this.lost = 'brauzer xotirasi ochilmadi' }
+    this.listen(); await Sync.init();
+    this.ready = true; this.ver++; Lead.start();
   },
 };
-const Migrate = {
-  running: false,
-  async auto(){
-    if (this.running || Store.mode !== 'cloud') return;
-    const flag = 'migrated_' + Store.projectId;
-    if (LS.get(flag) && !LS.get('local_dirty')) return;
-    this.running = true;
-    try { const n = await this.run(); LS.set(flag, '1'); LS.del('local_dirty'); if (n) toast(`${n} ta lokal yozuv serverga yuklandi`, 'good') } catch (e) { console.error(e) } finally { this.running = false }
-  },
-  async run(){
-    let n = 0;
-    for (const [k, v] of await IDB.entries('docs')) {
-      const col = k.split('/')[0]; if (!Store.data[col] || !v?.id) continue;
-      const cur = Store.data[col].get(v.id);
-      if (!cur || (v.updatedAt || 0) > (cur.updatedAt || 0)) { Store.rawWrite(col, v); n++ }
-    }
-    if (n) scheduleRender(); return n;
-  },
+// Bir qurilmada bir nechta oyna ochiq bo'lsa, fon ishlarini (server, SMS, bot) bittasi bajaradi
+const Lead = {
+  on: false,
+  start(){ const go = () => { this.on = true; Sync.start(); this.jobs() }; if (!navigator.locks) return go(); navigator.locks.request('paso-dokon', () => { go(); return new Promise(() => {}) }).catch(go) },
+  jobs(){ if (this.on) { Bot.processQueue(); Sms.processQueue(); Bot.syncPolling() } },
+  work(docs){ if (!this.on) return; if (docs.some(x => x.col === 'dk_sales' || x.col === 'dk_debtpay')) this.jobs(); Sync.poke() },
 };
 
 /* ===================== zaxira ===================== */
@@ -284,15 +300,17 @@ const Backup = {
     if (!Store.ready) return; const d = this.dump(); if (this.count(d) === 0) return;
     try {
       await IDB.put('snapshots', 'snap-' + todayKey(), d); LS.set('last_backup', String(Date.now()));
-      const keys = (await IDB.entries('snapshots')).map(e => e[0]).sort();
+      const keys = (await IDB.keys('snapshots')).sort();
       while (keys.length > 14) await IDB.del('snapshots', keys.shift());
     } catch (e) { console.warn('Zaxira saqlanmadi', e) }
+    await this.toFile(d);
   },
-  download(d = this.dump(), name){
-    const blob = new Blob([JSON.stringify(d)], {type: 'application/json'});
-    const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = name || `paso-dokon-zaxira-${todayKey()}.json`;
-    document.body.appendChild(a); a.click(); setTimeout(() => { URL.revokeObjectURL(a.href); a.remove() }, 1500);
+  // dasturda (Windows, Android) kunlik zaxira oddiy fayl bo'lib ham turadi: qurilma buzilsa ko'chirib olish mumkin
+  async toFile(d){
+    if (!Host.app || Date.now() - (+LS.get('file_at') || 0) < 3600000) return; LS.set('file_at', String(Date.now()));
+    try { LS.set('file_path', await Host.backup(`paso-dokon-${todayKey()}.json`, JSON.stringify(d)) || ''); LS.del('file_err') } catch (e) { LS.set('file_err', e.message) }
   },
+  download(d = this.dump(), name){ return Host.saveFile(name || `paso-dokon-zaxira-${todayKey()}.json`, JSON.stringify(d), 'application/json') },
   restore(d){
     let n = 0;
     for (const c of COLS) for (const doc of (d?.data?.[c] || [])) {
@@ -306,7 +324,7 @@ const Backup = {
 /* ===================== sessiya va rollar ===================== */
 const ROLES = {
   admin: {label: 'Administrator', views: '*'},
-  kassir: {label: 'Kassir', views: ['bosh', 'kassa', 'sotuvlar', 'pul', 'mijozlar', 'nasiya', 'ombor', 'profil']},
+  kassir: {label: 'Kassir', views: ['bosh', 'kassa', 'sotuvlar', 'pul', 'mijozlar', 'nasiya', 'sheriklar', 'ombor', 'profil']},
   omborchi: {label: 'Omborchi', views: ['bosh', 'ombor', 'kirim', 'yetkazib', 'profil']},
 };
 const Session = {
@@ -345,7 +363,7 @@ const Sec = {
   ok(id){ LS.del('pinfail_' + id) },
 };
 // Faoliyat jurnali: kim, qachon, nima qildi (o'chirish, qaytarish, narx, kirish…)
-function logEv(type, text, ref = ''){ try { if (!Store.ready) return; const now = Date.now(); Store.save('dk_log', {type, text: String(text).slice(0, 300), ref, by: Session.id || '', at: now, day: dayKey(now)}, {silent: true}) } catch (e) { console.warn(e) } }
+function logEv(type, text, ref = '', by = Session.id || ''){ try { if (!Store.ready) return; const now = Date.now(); Store.save('dk_log', {type, text: String(text).slice(0, 300), ref, by, at: now, day: dayKey(now)}, {silent: true}) } catch (e) { console.warn(e) } }
 
 /* ===================== UI asoslari ===================== */
 function toast(msg, type = ''){
@@ -359,9 +377,10 @@ function openModal(html, {live, onMount, cls} = {}){
   if (live && live() == null) return null;
   const wrap = document.createElement('div'); wrap.className = 'modal-wrap';
   wrap.innerHTML = `<div class="modal ${cls || ''}" role="dialog" aria-modal="true">${live ? live() : html}</div>`;
-  $('#modal-root').appendChild(wrap);
-  const m = {wrap, el: wrap.firstElementChild, live};
-  modals.push(m);
+  (Lock.on ? $('#lock') : $('#modal-root')).appendChild(wrap);
+  // ostidagi maydonda qolgan kursor olinadi: tugmalar ochilgan oynaga tegishli bo'lsin (yopilganda qaytadi)
+  const back = document.activeElement, m = {wrap, el: wrap.firstElementChild, live, back: back?.matches?.('input,textarea') ? back : null};
+  m.back?.blur(); modals.push(m);
   wrap.addEventListener('mousedown', e => { if (e.target === wrap) m.down = true });
   wrap.addEventListener('click', e => { if (e.target === wrap && m.down) closeModal(m); m.down = false });
   document.body.classList.add('noscroll');
@@ -386,9 +405,12 @@ function swipeClose(m){
 const haptic = (ms = 8) => { try { navigator.vibrate?.(ms) } catch {} };
 function closeModal(m = modals[modals.length - 1]){
   if (!m) return; const i = modals.indexOf(m); if (i >= 0) modals.splice(i, 1);
+  if (m.el.contains(document.activeElement)) document.activeElement.blur();
   m.wrap.classList.add('closing'); setTimeout(() => m.wrap.remove(), 160);
   m.onClose && m.onClose();
   if (!modals.length) document.body.classList.remove('noscroll');
+  const b = m.back && (m.back.isConnected ? m.back : m.back.id && document.getElementById(m.back.id));
+  if (b && !Lock.on && matchMedia('(pointer:fine)').matches && (!modals.length || modals[modals.length - 1].el.contains(b))) b.focus();
 }
 function renderLiveModals(){
   for (const m of [...modals]) if (m.live) {
