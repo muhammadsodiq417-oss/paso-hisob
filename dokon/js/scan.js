@@ -27,9 +27,16 @@ const Scan = {
     return n >= 8 ? this.avg <= (/^\d+$/.test(this.buf) ? 60 : 40) && gap <= 120 : n >= 6 ? this.avg <= 35 && gap <= 60 : this.avg <= 25 && gap <= 40;
   },
   fire(){ const code = this.buf.trim(), undo = this._undo; this.reset(); undo && undo(); if (code) this.on(code) },
+  // Tugma telefonning ekran klaviaturasidanmi: undan tez terilgan raqam ham skanerga o'xshab keladi.
+  // Android ilovada qobiq aytadi (kl — oxirgi haqiqiy tugmadan beri o'tgan ms), brauzerda ekranning pasti yopilganidan bilinadi
+  soft(t){
+    if (window.PasoAndroid?.kl) return window.PasoAndroid.kl() > Math.max(0, performance.now() - t) + 500;
+    return /Android|iPhone|iPad/.test(navigator.userAgent) && !!document.activeElement?.matches('input,textarea') && screen.height - (window.visualViewport?.height || innerHeight) > screen.height * .3;
+  },
   // true — tugma skanerniki, dasturga o'tkazilmaydi
   key(e){
     const t = e.timeStamp || performance.now();
+    if (this.soft(t)) { this.reset(); return false }
     if (e.key === 'Enter' || e.key === 'Tab') {
       if (t < this.mute) { this.mute = 0; return true }
       if (this.valid(t)) { this.fire(); return true }

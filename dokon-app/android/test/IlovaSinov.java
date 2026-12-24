@@ -106,5 +106,11 @@ public class IlovaSinov {
     WebView q = null; for (int i = 0; i < 300 && q == null; i++) { shadowOf(Looper.getMainLooper()).idle(); q = (WebView) maydon("qogoz"); Thread.sleep(5); }
     assertEquals("<b>chek</b>", shadowOf(q).getLastLoadDataWithBaseURL().data); shadowOf(q).getWebViewClient().onPageFinished(q, "about:blank"); shadowOf(Looper.getMainLooper()).idle(); String j = shadowOf(w).getLastEvaluatedJavascript(); assertTrue(j, j.startsWith("window.Host&&Host.reply(9,"));
   }
+  @Test public void skanerTugmasiKlaviaturanikidanAjraladi() throws Exception {
+    Object k = shadowOf(w).getJavascriptInterface("PasoAndroid"); Method p = k.getClass().getDeclaredMethod("kl"); p.setAccessible(true); assertNotNull(p.getAnnotation(JavascriptInterface.class)); assertTrue((double) p.invoke(k) > 1e6);
+    long t = android.os.SystemClock.uptimeMillis(); a.dispatchKeyEvent(new android.view.KeyEvent(t, t, 0, 8, 0, 0, -1, 0, android.view.KeyEvent.FLAG_SOFT_KEYBOARD)); assertTrue("telefon klaviaturasi", (double) p.invoke(k) > 1e6);
+    a.dispatchKeyEvent(new android.view.KeyEvent(t, t, 0, 8, 0, 0, 5, 0)); assertTrue("skaner", (double) p.invoke(k) < 5000);
+    yop(); och(); k = shadowOf(w).getJavascriptInterface("PasoAndroid"); assertTrue((double) p.invoke(k) > 1e6); w.dispatchKeyEventPreIme(new android.view.KeyEvent(t, t, 0, 8, 0, 0, 5, 0)); assertTrue("klaviatura ochiqda skaner", (double) p.invoke(k) < 5000);
+  }
   @Test public void orqagaTugmasiSahifagaBeriladi() { a.onBackPressed(); assertTrue(shadowOf(w).getLastEvaluatedJavascript().contains("Host.back()")); }
 }

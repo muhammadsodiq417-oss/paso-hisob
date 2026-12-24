@@ -103,6 +103,19 @@ T("qo'lda yozish skaner deb olinmaydi", async m => {
 T("tugmani bosib turish skaner deb olinmaydi", async m => {
   const p = await kassa(m); await p.click('#pos-q'); const r = await p.evaluate(async () => { let n = 0; const o = Scan.on; Scan.on = () => { n++ }; for (let i = 0; i < 12; i++) { document.activeElement.dispatchEvent(new KeyboardEvent('keydown', {key: '5', code: 'Digit5', repeat: i > 0, bubbles: true, cancelable: true})); await sleep(25) } document.activeElement.dispatchEvent(new KeyboardEvent('keydown', {key: 'Enter', code: 'Enter', bubbles: true, cancelable: true})); await sleep(300); Scan.on = o; return n }); eq(r, 0);
 });
+// Telefon klaviaturasi ham tugma bosilishi bo'lib keladi: tez terilgan raqam skanerniki deb olib qo'yilmasin
+const TELEFON = {viewport: {width: 360, height: 400}, screen: {width: 360, height: 740}, hasTouch: true, isMobile: true, userAgent: 'Mozilla/5.0 (Linux; Android 14; SM-A156E) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0.0.0 Mobile Safari/537.36'};
+const tez = async (p, end) => { await p.focus('[data-set="phone"]'); await p.fill('[data-set="phone"]', '+998'); await p.evaluate(() => { window.__n = 0; const o = Scan.on; Scan.on = c => { window.__n++; o.call(Scan, c) } }); await skaner(p, '889887188', 20, end); await sleep(500); return p.evaluate(() => [document.querySelector('[data-set="phone"]').value.replace(/\D/g, ''), window.__n]) };
+T("telefon klaviaturasida tez terilgan raqam maydonda qoladi (brauzer)", async m => {
+  const p = await m.open(TELEFON, {view: 'sozlamalar'}); eq(await tez(p, ''), ['998889887188', 0]); eq(await tez(p, 'Enter'), ['998889887188', 0]);
+});
+T("telefonda klaviatura yopiq bo'lsa Bluetooth skaner ishlaydi", async m => {
+  const p = await kassa(m, {...TELEFON, viewport: {width: 360, height: 700}}); await skaner(p, YELIM); await sleep(200); eq(await savat(p), [['p_yelim', 1]]);
+});
+T("Android ilova: tugma telefon klaviaturasidanmi yoki skanerdanmi qobiq aytadi", async m => {
+  const c = await m.ctx(TELEFON); await c.addInitScript(() => { window.__kl = 9e9; window.PasoAndroid = {kl: () => window.__kl, post: s => { const q = JSON.parse(s); setTimeout(() => window.Host.reply(q.id, true, q.m === 'info' ? {v: '2.2.1', os: 'Android 14'} : true), 5) }} });
+  const p = await m.open(c, {view: 'sozlamalar'}); eq(await tez(p, 'Enter'), ['998889887188', 0]); await p.evaluate(() => { go('kassa'); window.__kl = 3 }); await sleep(200); await p.focus('#pos-q'); await skaner(p, YELIM); await sleep(200); eq(await savat(p), [['p_yelim', 1]]);
+});
 T("berilgan pul haddan tashqari katta bo'lsa sotilmaydi", async m => {
   const p = await kassa(m); await skaner(p, YELIM); await sleep(150); await p.evaluate(() => { openPay('full') }); await sleep(250); await p.fill('[data-f="given"]', '4780099999991'); await p.keyboard.press('Enter'); await sleep(300);
   eq(await sotuvlar(p), []); ok(/summa/i.test(await p.innerText('#py-err')));

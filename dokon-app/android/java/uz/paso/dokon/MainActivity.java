@@ -15,6 +15,7 @@ import android.print.PrintManager;
 import android.provider.DocumentsContract;
 import android.provider.MediaStore;
 import android.provider.OpenableColumns;
+import android.view.KeyEvent;
 import android.view.View;
 import android.view.ViewGroup;
 import android.webkit.*;
@@ -53,7 +54,7 @@ public class MainActivity extends Activity {
       @Override public String ol(String k) { return soz.getString(k, ""); }
       @Override public void yoz(String... kv) { SharedPreferences.Editor e = soz.edit(); for (int i = 0; i < kv.length; i += 2) e.putString(kv[i], kv[i + 1]); e.commit(); }
     });
-    web = new WebView(this); boya(); setContentView(web); toliq(soz.getBoolean("full", false)); web.getViewTreeObserver().addOnGlobalLayoutListener(this::klaviaturaJoyi);
+    web = new WebView(this) { @Override public boolean dispatchKeyEventPreIme(KeyEvent e) { tugma(e); return super.dispatchKeyEventPreIme(e); } }; boya(); setContentView(web); toliq(soz.getBoolean("full", false)); web.getViewTreeObserver().addOnGlobalLayoutListener(this::klaviaturaJoyi);
     WebSettings s = web.getSettings();
     if (eskiWebView(s.getUserAgentString())) return;
     s.setJavaScriptEnabled(true); s.setDomStorageEnabled(true); s.setAllowFileAccess(false); s.setTextZoom(100); s.setSupportZoom(false);
@@ -144,7 +145,13 @@ public class MainActivity extends Activity {
 
   /* ---------- sahifadan keladigan amallar ---------- */
   private static class Xato extends Exception { Xato(String m) { super(m); } }
+  /** Haqiqiy tugma (skaner, USB yoki Bluetooth klaviatura). Ekran klaviaturasidan terilgani bu yerga kelmaydi yoki belgisi bor */
+  private volatile long tugmaVaqti = Long.MIN_VALUE / 2;
+  private void tugma(KeyEvent e) { if ((e.getFlags() & KeyEvent.FLAG_SOFT_KEYBOARD) == 0) tugmaVaqti = SystemClock.uptimeMillis(); }
+  @Override public boolean dispatchKeyEvent(KeyEvent e) { tugma(e); return super.dispatchKeyEvent(e); }
   private class Koprik {
+    /** Oxirgi haqiqiy tugmadan beri o'tgan vaqt (ms): js/scan.js skanerni klaviaturadan shu bilan ajratadi */
+    @JavascriptInterface public double kl() { return SystemClock.uptimeMillis() - tugmaVaqti; }
     @JavascriptInterface public void post(String s) {
       final int id; final String m; final JSONObject a;
       try { JSONObject q = new JSONObject(s); id = q.getInt("id"); m = q.getString("m"); a = q.optJSONObject("a") == null ? new JSONObject() : q.getJSONObject("a"); } catch (JSONException e) { return; }
