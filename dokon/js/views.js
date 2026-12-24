@@ -373,8 +373,9 @@ function clientDetailHTML(id){
   const c = Store.get('dk_clients', id); if (!c || c.deleted) return null;
   const D = derive(), L = clientLedger(id), b = L.bal, cs = clientStats(id), open = b > 0 ? debtAging(id) : [], link = botLink('c', id);
   const tl = [...(D.salesByClient.get(id) || []).map(s => ({at: s.at, h: saleRow(s)})), ...(D.dpsByClient.get(id) || []).map(d => ({at: d.at, h: `<div class="row" style="cursor:default"><div class="av" style="background:var(--good-s);color:var(--good)">${I[ACC[d.acc]?.icon || 'cash']}</div><div class="row-main"><div class="row-t">Qarz to'lovi · ${accName(d.acc)}</div><div class="row-s">${fmtDT(d.at)}${d.note ? ' · ' + esc(d.note) : ''}</div></div><div class="row-end"><span class="row-sum good">+${fmtCur(d.amount, accCur(d.acc))}</span>${Session.isAdmin() ? `<button class="btn sm ghost" data-act="dp-del" data-id="${d.id}" title="O'chirish">${I.trash}</button>` : ''}</div></div>`})), ...D.rets.filter(r => r.clientId === id).map(r => ({at: r.at, h: retRow(r)}))].sort((a, b) => b.at - a.at).slice(0, 60);
-  const eq = L.took || L.paid || L.ret || L.avans ? `<div class="eqn">
-      <div class="eq-row"><span>Nasiyaga olgan</span><b>${money(L.took)}</b></div>
+  const eq = L.old || L.took || L.paid || L.ret || L.avans ? `<div class="eqn">
+      ${L.old ? `<div class="eq-row"><span>Ilovadan oldingi qarzi${c.oldDay ? ` <small>${fmtDate(keyToDate(c.oldDay).getTime())} dan beri</small>` : ''}</span><b>${money(L.old)}${Session.isAdmin() ? ` <button class="btn sm ghost" data-act="old-debt" data-id="${c.id}" aria-label="Eski qarzni o'zgartirish">${I.edit}</button>` : ''}</b></div>` : ''}
+      <div class="eq-row"><span>${L.old ? '+ ' : ''}Nasiyaga olgan</span><b>${money(L.took)}</b></div>
       ${L.avans ? `<div class="eq-row"><span>+ Avansdan ishlatgan</span><b>${money(L.avans)}</b></div>` : ''}
       <div class="eq-row minus"><span>− To'lagan</span><b>${money(L.paid)}</b></div>
       ${L.ret ? `<div class="eq-row minus"><span>− Qaytargan moli</span><b>${money(L.ret)}</b></div>` : ''}
@@ -389,8 +390,9 @@ function clientDetailHTML(id){
       ${b > 0 && c.tgChatId ? `<button class="btn ghost" data-act="remind-tg" data-id="${c.id}">${I.send}</button>` : ''}
       ${c.phone ? `<a class="btn ghost" href="tel:${normPhone(c.phone)}" aria-label="Qo'ng'iroq">${I.phone}</a>` : ''}
       <button class="btn ghost" data-act="client-edit" data-id="${c.id}" aria-label="Tahrirlash">${I.edit}</button>
+      ${Session.isAdmin() && !L.old ? `<button class="btn ghost" data-act="old-debt" data-id="${c.id}">${I.plus} Eski qarz</button>` : ''}
     </div>
-    ${open.length ? `<div class="sec"><div class="sec-h"><h3>Qaysi cheklardan qarzi bor</h3><span class="muted small">eski qarz birinchi yopiladi</span></div><div class="list">${open.map(o => `<div class="row"><div class="row-main" data-act="sale-open" data-id="${o.sale.id}"><div class="row-t">Chek №${noOf(o.sale)} · ${fmtDate(o.sale.at)} · ${money(o.left)} so'm</div><div class="row-s">${duePill(o.due)} ${o.due ? '<span class="muted">' + esc(longDay(o.due)) + '</span>' : ''}</div></div><button class="btn sm" data-act="due-edit" data-id="${o.sale.id}">${I.cal} Muddat</button></div>`).join('')}</div></div>` : ''}
+    ${open.length ? `<div class="sec"><div class="sec-h"><h3>Nimadan qarzi bor</h3><span class="muted small">eski qarz birinchi yopiladi</span></div><div class="list">${open.map(o => `<div class="row" ${o.old ? 'style="cursor:default"' : ''}><div class="row-main" ${o.old ? '' : `data-act="sale-open" data-id="${o.sale.id}"`}><div class="row-t" style="white-space:normal">${o.old ? 'Eski qarz' : `Chek №${noOf(o.sale)} · ${fmtDate(o.at)}`} · ${money(o.left)} so'm</div><div class="row-s">${duePill(o.due)} ${o.due ? '<span class="muted">' + esc(longDay(o.due)) + '</span>' : ''}</div></div><button class="btn sm" data-act="due-edit" data-id="${o.old ? c.id : o.sale.id}" ${o.old ? 'data-old="1"' : ''}>${I.cal} Muddat</button></div>`).join('')}</div></div>` : ''}
     <div class="minis" style="margin-top:12px"><div class="mini"><div class="k">Xaridlar soni</div><div class="v">${cs.n}</div></div><div class="mini"><div class="k">Jami xarid</div><div class="v">${money(cs.sum)}</div></div><div class="mini"><div class="k">Nasiya limiti</div><div class="v">${c.limit ? money(c.limit) : 'cheksiz'}</div></div></div>
     ${!S().botToken && !c.tgChatId ? '' : `<div class="card" style="padding:12px 14px;margin-top:12px">${c.tgChatId ? `<div class="row-gap"><span class="pill good">${I.send} Telegram ulangan${c.tgUser ? ' · @' + esc(c.tgUser) : ''}</span><span class="spacer"></span><button class="btn sm ghost" data-act="client-unlink" data-id="${c.id}">Uzish</button></div>` : link ? `<div class="small" style="margin-bottom:6px"><b>Telegram'ga ulash havolasi</b></div><div class="row-gap"><span class="code" style="flex:1">${esc(link)}</span><button class="btn sm" data-act="copy" data-text="${esc(link)}">${I.copy}</button></div>` : ''}</div>`}
     <div class="sec"><div class="sec-h"><h3>Tarix</h3></div>${tl.length ? `<div class="list">${tl.map(x => x.h).join('')}</div>` : empty('history', "Hali xarid yo'q")}</div>
@@ -463,10 +465,85 @@ function openDueEdit(saleId){
   formModal({title: `Muddat · chek №${noOf(s)}`, cls: 'sm', ok: 'Saqlash', okIcon: I.cal, body: `<p class="help" style="margin-top:0">${esc(clientName(s.clientId))} · nasiya ${som(s.debt)}${s.due ? ` · hozirgi muddat: <b>${esc(longDay(s.due))}</b>` : ''}</p>${dueChips(due)}`,
     onMount: el => bindDue(el, k => { due = k }), onOk: () => { if (!due) { toast('Sanani tanlang', 'bad'); return false } setDue(saleId, due); toast('Muddat saqlandi: ' + longDay(due), 'good') }});
 }
+function openOldDue(cid){
+  const c = Store.get('dk_clients', cid); if (!c) return; let due = c.oldDue || addDays(todayKey(), 7);
+  formModal({title: 'Muddat · eski qarz', cls: 'sm', ok: 'Saqlash', okIcon: I.cal, body: `<p class="help" style="margin-top:0">${esc(c.name)} · qoldi ${som(oldLeft(cid))}${c.oldDue ? ` · hozirgi muddat: <b>${esc(longDay(c.oldDue))}</b>` : ''}</p>${dueChips(due)}`,
+    onMount: el => bindDue(el, k => { due = k }), onOk: () => { if (!due) { toast('Sanani tanlang', 'bad'); return false } setOldDue(cid, due); toast('Muddat saqlandi: ' + longDay(due), 'good') }});
+}
+/* ---------- ilovadan oldingi qarzlarni yozish (Uslugadagi oyna bilan bir xil) ---------- */
+const nameKey = s => norm(s).trim().replace(/\s+/g, ' ');
+async function dropOldDebt(c){
+  const paid = c.oldDebt - oldLeft(c.id);
+  if (!await confirmPin(`${c.name}: ${som(c.oldDebt)} eski qarz o'chirilsin`, {sub: `Mijozning o'zi qoladi.${paid ? ` To'lagan ${som(paid)} puli boshqa qarziga yoki avansiga o'tadi.` : ''}`})) return false;
+  setOldDebt(c.id, 0); toast("Eski qarz o'chirildi", 'good'); return true;
+}
+// summa yozilayotganda uch xonadan ajralib turadi, kursor joyida qoladi
+function groupInput(i){
+  const s = group(digits(i.value).replace(/^0+(?=\d)/, '').slice(0, 13)); if (s === i.value) return; const n = digits(i.value.slice(i.selectionEnd ?? i.value.length)).length;
+  i.value = s; let p = s.length; for (let k = 0; k < n && p > 0;) if (/\d/.test(s[--p])) k++; i.setSelectionRange(p, p);
+}
+function openOldDebts(one = ''){   // one: bitta mijoz kartasidan ochilgan
+  const F = {id: '', name: '', phone: '', sum: 0, day: ''}; let saved = 0, small = 0, base = '';
+  const snap = () => JSON.stringify([F.name, F.phone, F.sum, F.day]), take = id => { const c = Store.get('dk_clients', id); F.id = id; if (!F.sum) F.sum = +c.oldDebt || 0; if (!F.day) F.day = c.oldDay || '' };
+  const form = () => {
+    const c = F.id && Store.get('dk_clients', F.id), was = +c?.oldDebt || 0, paid = was && was - oldLeft(c.id), bal = c ? clientBal(c.id) : 0;
+    const day = `<label class="fld"><span>Qachondan beri</span><input class="inp" id="od-d" type="date" max="${todayKey()}" value="${F.day}"></label>`;
+    return (c ? `<div class="row" style="cursor:default"><div class="av" style="background:${phColor(c.name)};color:#fff">${esc(initials(c.name))}</div><div class="row-main"><div class="row-t">${esc(c.name)}</div><div class="row-s">${[esc(fmtPhone(c.phone)), bal ? `hozir ${bal > 0 ? 'qarzi' : 'avansi'} ${money(Math.abs(bal))}` : ''].filter(Boolean).join(' · ') || "telefon yo'q"}</div></div>${one ? '' : '<button type="button" class="btn sm ghost" data-x="clr">Boshqa</button>'}</div>${day}`
+      : `<div><label class="fld"><span>Mijoz</span><input class="inp" id="od-n" autocomplete="off" enterkeyhint="next" placeholder="Ismi" value="${esc(F.name)}"></label><div class="list hide" id="od-dd" style="margin-top:6px"></div></div>
+      <div class="grid2"><label class="fld"><span>Telefon</span><input class="inp" id="od-p" type="tel" inputmode="tel" autocomplete="off" enterkeyhint="next" placeholder="90 123 45 67" value="${esc(F.phone)}"></label>${day}</div>`)
+      + `<label class="fld"><span>Qarzi (so'm)</span><input class="inp big num" id="od-s" inputmode="numeric" autocomplete="off" enterkeyhint="done" placeholder="0" value="${F.sum ? money(F.sum) : ''}"></label>
+      ${was ? `<p class="help" style="margin:0">Avval ${money(was)} yozilgan${paid ? `, shundan ${money(paid)} to'langan. Bu yerga to'lovlardan oldingi jami summani yozing` : ". Yangi summa shuning o'rniga yoziladi"}, 0 yozilsa o'chadi.</p>` : ''}`;
+  };
+  const list = () => {
+    const L = one ? [] : Store.all('dk_clients').filter(c => +c.oldDebt > 0).sort((a, b) => (b.oldAt || 0) - (a.oldAt || 0)); if (!L.length) return '';
+    return `<div class="row-gap" style="margin:4px 0 8px"><b style="flex:1">Yozilgani: ${L.length} ta mijoz</b><b class="num">${som(L.reduce((s, c) => s + +c.oldDebt, 0))}</b></div><div class="list">${L.map(c => { const left = oldLeft(c.id); return `<div class="row" data-x="pick" data-id="${c.id}"><div class="row-main"><div class="row-t">${esc(c.name)}</div><div class="row-s">${[c.oldDay && `${fmtDate(keyToDate(c.oldDay).getTime())} dan beri`, left < c.oldDebt && (left ? `qoldi ${money(left)}` : "to'langan ✓")].filter(Boolean).join(' · ') || esc(fmtPhone(c.phone)) || "telefon yo'q"}</div></div><div class="row-end"><span class="row-sum">${money(c.oldDebt)}</span></div><button type="button" class="btn sm ghost" data-x="del" data-id="${c.id}" aria-label="O'chirish">${I.trash}</button></div>` }).join('')}</div>`;
+  };
+  if (one) take(one);
+  openModal(`<div class="mh"><h2>${one ? 'Eski qarz' : 'Eski qarzlarni yozish'}</h2><button class="icon-btn" data-act="close" aria-label="Yopish">${I.x}</button></div><div class="mb" style="display:flex;flex-direction:column;gap:12px"><p class="help" style="margin:0">Daftaringizdagi, ilovadan oldingi qarz. Har mijozga bir marta yoziladi, savdo, kassa va foydaga qo'shilmaydi.${one ? '' : ' Telefon va sana ixtiyoriy.'}</p><div id="od-f" style="display:flex;flex-direction:column;gap:10px">${form()}</div><div id="od-l">${list()}</div></div>
+  <div class="mf"><button class="btn" data-act="close">${one ? 'Bekor' : 'Yopish'}</button><button class="btn pri lg" data-x="save">${I.check} Saqlash</button></div>`, {cls: 'sm', onMount: (el, m) => {
+    const at = s => $(s, el), focus = s => { const i = at(s); if (i) { i.focus(); i.select?.() } }, bad = (t, s) => { toast(t, 'bad'); focus(s) };
+    const read = () => { for (const [k, s] of [['name', '#od-n'], ['phone', '#od-p'], ['sum', '#od-s'], ['day', '#od-d']]) if (at(s)) F[k] = k === 'sum' ? +digits(at(s).value) : at(s).value.trim() };
+    const draw = s => { at('#od-f').innerHTML = form(); at('#od-l').innerHTML = list(); read(); base = snap(); focus(s) }, clear = () => { Object.assign(F, {id: '', name: '', phone: '', sum: 0, day: ''}); small = 0 };
+    const pick = id => { read(); take(id); draw('#od-s') };
+    const save = async () => {
+      read(); let c = F.id && Store.get('dk_clients', F.id); const phone = normPhone(F.phone), was = +c?.oldDebt || 0;
+      if (!c) {
+        if (!F.name && !F.sum && Date.now() - saved < 1200) return;   // tugma ikki marta bosilib ketdi, birinchisi saqlangan
+        if (!F.name) return bad('Ismini yozing', '#od-n');
+        if (phone && digits(phone).length !== 12) return bad("Telefon raqami to'liq emas", '#od-p');
+        const k = nameKey(F.name), tw = !Object.values(PARTY).some(x => nameKey(x.name) === k) && Store.all('dk_clients').find(x => nameKey(x.name) === k && (!phone || !x.phone)); if (tw) return bad(`${tw.name} bazada bor: ro'yxatdan tanlang yoki ismini to'liqroq yozing`, '#od-n');
+      }
+      if (F.day && (F.day < '2000-01-01' || F.day > todayKey())) return bad("Sana noto'g'ri", '#od-d');
+      if (!F.sum && !was) return bad('Qarz summasini yozing', '#od-s');
+      if (F.sum && F.sum < 1000 && small !== F.sum) { small = F.sum; return toast(`Faqat ${som(F.sum)}mi? To'g'ri bo'lsa yana «Saqlash»ni bosing`, 'warn') }
+      if (F.sum) {
+        const p = !c && Object.keys(PARTY).find(k => nameKey(PARTY[k].name) === nameKey(F.name)); c = c || (p ? partyClient(p) : Store.save('dk_clients', {name: F.name, phone, limit: 0, note: ''}));
+        setOldDebt(c.id, F.sum, F.day); toast(`${c.name}: ${som(F.sum)} yozildi`, 'good');
+      } else if (!await dropOldDebt(c)) return;
+      if (one) return closeModal(m); saved = Date.now(); clear(); draw('#od-n');
+    };
+    read(); base = snap(); setTimeout(() => focus(one ? '#od-s' : '#od-n'), 60);
+    el.addEventListener('input', e => {
+      if (e.target.id === 'od-s') groupInput(e.target);
+      if (e.target.id === 'od-p') { const d = digits(normPhone(e.target.value)), c = d.length === 12 && Store.all('dk_clients').find(x => digits(x.phone) === d); if (c) { toast(`Bu raqam bazada bor: ${c.name}`); pick(c.id) } }
+      if (e.target.id !== 'od-n') return; const q = nameKey(e.target.value), dd = at('#od-dd'), L = q ? Store.all('dk_clients').filter(c => norm(c.name).includes(q)).slice(0, 4) : []; dd.classList.toggle('hide', !L.length);
+      dd.innerHTML = L.map(c => `<div class="row" data-x="pick" data-id="${c.id}"><div class="row-main"><div class="row-t">${esc(c.name)}</div><div class="row-s">${[esc(fmtPhone(c.phone)), +c.oldDebt ? `eski qarzi ${money(c.oldDebt)} yozilgan` : ''].filter(Boolean).join(' · ') || "telefon yo'q"}</div></div></div>`).join('');
+    });
+    el.addEventListener('focusin', e => { if (e.target.matches('input') && e.target.id !== 'od-n') at('#od-dd')?.classList.add('hide') });
+    el.addEventListener('keydown', e => { const to = e.key === 'Enter' && {'od-n': '#od-p', 'od-p': '#od-s', 'od-s': 'save'}[e.target.id]; if (!to) return; e.preventDefault(); to === 'save' ? save() : focus(to) });
+    el.addEventListener('click', async e => {
+      const b = e.target.closest('[data-x]'), x = b?.dataset.x, id = b?.dataset.id; if (!x) return;
+      if (x === 'save') return save();
+      if (x === 'clr') { clear(); return draw('#od-n') }
+      if (x === 'pick') { if (!b.closest('#od-l')) return pick(id); read(); if (snap() !== base) return toast('Avval yozganingizni saqlang', 'warn'); clear(); take(id); return draw('#od-s') }
+      if (x === 'del') { const c = Store.get('dk_clients', id); if (c && await dropOldDebt(c)) { read(); if (F.id === id) clear(); draw() } }
+    });
+  }});
+}
 function debtorRow(x){
   const di = dueInfo(x.due);
   return `<div class="row debt ${di.cls === 'bad' ? 'od' : ''}" data-act="client-open" data-id="${x.c.id}"><div class="av" style="background:${phColor(x.c.name)};color:#fff">${esc(initials(x.c.name))}</div>
-    <div class="row-main"><div class="row-t">${esc(x.c.name)}</div><div class="row-s">${duePill(x.due)} ${x.due ? `<span>${esc(fmtDate(keyToDate(x.due).getTime()))}</span>` : ''} · ${x.open.length} ta chek</div></div>
+    <div class="row-main"><div class="row-t">${esc(x.c.name)}</div><div class="row-s">${duePill(x.due)} ${x.due ? `<span>${esc(fmtDate(keyToDate(x.due).getTime()))}</span>` : ''} · ${[x.open[0]?.old && 'eski qarz', x.open.some(o => o.sale) && x.open.filter(o => o.sale).length + ' ta chek'].filter(Boolean).join(' + ')}</div></div>
     <div class="row-end"><span class="row-sum ${di.cls === 'bad' ? 'bad' : 'warnc'}">${money(x.debt)}</span><span class="row-gap" style="flex-wrap:nowrap;gap:6px">${x.c.phone ? (Sms.can() ? `<button class="btn sm ghost" data-act="remind-sms" data-id="${x.c.id}" title="SMS eslatma">${I.msg}</button>` : `<a class="btn sm ghost" href="${smsHref(x.c.phone, smsRemindText(x.c))}" title="SMS eslatma">${I.msg}</a>`) : ''}<button class="btn sm pri" data-act="pay-client" data-id="${x.c.id}">${I.cash} To'lov</button></span></div></div>`;
 }
 VIEWS.nasiya = () => {
@@ -488,7 +565,7 @@ VIEWS.nasiya = () => {
   return tabs + `<div class="stats three"><div class="stat hero"><div class="k">${I.book}Mijozlar qarzi</div><div class="v">${tw('n1', total, 'money')}</div><div class="s">${all.length} kishi</div></div>
     <button class="stat" data-act="nq" data-k="od"><div class="k">${I.alert}Muddati o'tgan</div><div class="v ${odSum ? 'bad' : ''}">${money(odSum)}</div><div class="s">${cnt('od')} kishi</div></button>
     <div class="stat"><div class="k">${I.inc}Bugun undirildi</div><div class="v good">${money(dayStats(todayKey()).collected)}</div><div class="s">so'm${avans ? ' · avanslar ' + money(avans) : ''}</div></div></div>
-    <div class="toolbar" style="margin-top:14px"><div class="chips">${chips}</div><span class="spacer"></span>${Session.can('kassa') ? `<button class="btn" data-nav="kassa">${I.plus} Nasiyaga sotish</button>` : ''}</div>
+    <div class="toolbar" style="margin-top:14px"><div class="chips">${chips}</div><span class="spacer"></span>${Session.isAdmin() ? `<button class="btn" data-act="old-debt">${I.plus} Eski qarz</button>` : ''}${Session.can('kassa') ? `<button class="btn" data-nav="kassa">${I.plus} Nasiyaga sotish</button>` : ''}</div>
     ${list.length ? `<div class="list">${list.map(debtorRow).join('')}</div>` : empty('check', q === 'all' ? "Qarzdor mijoz yo'q" : "Bu bo'yicha qarz yo'q")}`;
 };
 

@@ -75,6 +75,7 @@ function derive(){
   const cBal = new Map(), salesByClient = new Map(), dpsByClient = new Map();
   for (const s of sales) if (s.clientId) { add(cBal, s.clientId, (+s.debt || 0) + (+s.avansUsed || 0)); push(salesByClient, s.clientId, s) }
   for (const r of rets) if (r.clientId) add(cBal, r.clientId, -(+r.debtReduce || 0));
+  for (const c of Store.data.dk_clients.values()) if (+c.oldDebt > 0) add(cBal, c.id, +c.oldDebt);   // ilovadan oldingi qarz; o'chirilgan mijozniki ham: uni yopgan to'lovlar hisobda turibdi
   for (const d of dps) if (d.kind === 'client') { add(cBal, d.partyId, -(+d.uzs || 0)); push(dpsByClient, d.partyId, d) }
   // 4) Ta'minotchiga qarz (valyuta bo'yicha alohida)
   const sBal = new Map(), pursBySup = new Map(), dpsBySup = new Map();
@@ -338,8 +339,9 @@ function daySheet(k){
 function debtAging(cid){
   const D = derive(), all = D.salesByClient.get(cid) || [];
   let credit = (D.dpsByClient.get(cid) || []).reduce((a, d) => a + (+d.uzs || 0), 0) + D.rets.reduce((a, r) => a + (r.clientId === cid ? +r.debtReduce || 0 : 0), 0) - all.reduce((a, s) => a + (+s.avansUsed || 0), 0);
-  const open = [];
-  for (const s of all.filter(s => s.debt > 0).sort((a, b) => a.at - b.at)) { const use = Math.max(0, Math.min(credit, s.debt)); credit -= use; if (s.debt - use > 0) open.push({sale: s, left: s.debt - use, due: s.due || ''}) }
+  const open = [], c = Store.data.dk_clients.get(cid), old = +c?.oldDebt || 0;
+  if (old > 0) { const use = Math.max(0, Math.min(credit, old)); credit -= use; if (old - use > 0) open.push({old: true, at: c.oldDay ? keyToDate(c.oldDay).getTime() : 0, left: old - use, due: c.oldDue || ''}) }
+  for (const s of all.filter(s => s.debt > 0).sort((a, b) => a.at - b.at)) { const use = Math.max(0, Math.min(credit, s.debt)); credit -= use; if (s.debt - use > 0) open.push({sale: s, at: s.at, left: s.debt - use, due: s.due || ''}) }
   return open;
 }
 // muddatgacha necha kun: manfiy — o'tib ketgan
@@ -360,11 +362,26 @@ function debtors(){
     const open = debtAging(cid), first = open[0], due = open.filter(o => o.due).map(o => o.due).sort()[0] || '';
     const overdue = open.filter(o => o.due && o.due < tk).reduce((a, o) => a + o.left, 0);
     const dueToday = open.filter(o => o.due === tk).reduce((a, o) => a + o.left, 0);
-    out.push({c, debt: Math.round(b), open, since: first?.sale.at || 0, due, dueIn: daysTo(due), overdue, dueToday, days: due && due < tk ? -daysTo(due) : 0});
+    out.push({c, debt: Math.round(b), open, since: first?.at || 0, due, dueIn: daysTo(due), overdue, dueToday, days: due && due < tk ? -daysTo(due) : 0});
   }
   // tartib: muddati o'tganlar (eng ko'p kechikkan) → muddati yaqinlar → muddatsizlar (katta qarz)
   const rank = x => x.dueIn == null ? 1e6 : x.dueIn;
   return out.sort((a, b) => rank(a) - rank(b) || b.debt - a.debt);
+}
+/* ---------- ilovadan oldingi qarz ---------- */
+// Daftardagi eski qarz. Mijozda bitta yozuv: oldDebt (summa), oldDay (qachondan beri, bo'sh bo'lishi mumkin), oldDue (muddati), oldAt (yozilgan vaqti).
+// Qayta yozilsa almashadi, ustiga qo'shilmaydi. To'lov avval shuni yopadi; savdo, kassa va foydaga faqat to'lovning o'zi tushadi
+const oldLeft = cid => debtAging(cid).find(o => o.old)?.left || 0;
+function setOldDebt(cid, sum, day = ''){
+  const c = Store.get('dk_clients', cid); if (!c) throw new Error('Mijoz topilmadi');
+  sum = Math.round(+sum || 0); if (sum < 0) throw new Error("Summa noto'g'ri"); const was = +c.oldDebt || 0;
+  const r = Store.save('dk_clients', {id: cid, ...(sum ? {oldDebt: sum, oldDay: day, oldAt: was && c.oldAt || Date.now()} : {oldDebt: 0, oldDay: '', oldDue: '', oldAt: 0})});
+  if (sum !== was) logEv(sum ? 'nasiya' : 'ochirish', `Ilovadan oldingi qarz (${c.name}): ${was ? som(was) + ' → ' : ''}${sum ? som(sum) : "o'chirildi"}`, cid);
+  return r;
+}
+function setOldDue(cid, due){
+  const c = Store.get('dk_clients', cid); if (!c) throw new Error('Mijoz topilmadi'); const t = d => d ? fmtDate(keyToDate(d).getTime()) : 'muddatsiz';
+  Store.save('dk_clients', {id: cid, oldDue: due || ''}); logEv('muddat', `Ilovadan oldingi qarz (${c.name}): muddat ${t(c.oldDue)} → ${t(due)}`, cid);
 }
 // Mijoz qarzining ochiq hisobi: olgan − to'lagan − qaytargan (+ avansdan ishlatgan) = qarz
 function clientLedger(cid){
@@ -372,7 +389,8 @@ function clientLedger(cid){
   const took = ss.reduce((a, s) => a + (+s.debt || 0), 0), avans = ss.reduce((a, s) => a + (+s.avansUsed || 0), 0);
   const paid = (D.dpsByClient.get(cid) || []).reduce((a, d) => a + (+d.uzs || 0), 0);
   const ret = D.rets.reduce((a, r) => a + (r.clientId === cid ? +r.debtReduce || 0 : 0), 0);
-  return {took, avans, paid, ret, bal: took + avans - paid - ret};
+  const old = +Store.data.dk_clients.get(cid)?.oldDebt || 0;
+  return {old, took, avans, paid, ret, bal: old + took + avans - paid - ret};
 }
 // oxirgi 30 kunda eng ko'p sotilganlar (kassada birinchi chiqadi)
 let _pop = null, _popv = -1;

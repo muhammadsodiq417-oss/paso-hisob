@@ -1,6 +1,6 @@
 // PASO Do'kon — internetsiz ishlash (service worker).
 // Har versiya — bitta butun to'plam: hamma fayli yuklab bo'lingandagina eskisining o'rnini oladi.
-const VER = '2.1.0', CACHE = 'dokon-v' + VER, V = '?v=' + VER;
+const VER = '2.2.0', CACHE = 'dokon-v' + VER, V = '?v=' + VER;
 const CORE = ['./', './index.html', './manifest.webmanifest', './icon-192.png', './icon-512.png', './apple-touch-icon.png', './styles.css' + V,
   ...['logo', 'core', 'host', 'keys', 'sync', 'logic', 'views', 'views2', 'dash', 'koprik', 'sms', 'pos', 'scan', 'boot'].map(f => `./js/${f}.js${V}`),
   ...['app', 'auth', 'firestore'].map(f => `./lib/fb/firebase-${f}.js`),

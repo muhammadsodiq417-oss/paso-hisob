@@ -4,7 +4,7 @@
    core.js: yordamchilar, ma'lumotlar ombori (Firebase + offline), UI asoslari
    ===================================================================== */
 const APP_NAME = "PASO Do'kon";
-const APP_VERSION = '2.1.0';
+const APP_VERSION = '2.2.0';
 const SCHEMA = 3;   // 2: PIN-kodlar xeshlangan, 3: dollar yaxlitlash qaytimi tuzatildi
 const COLS = ['dk_products', 'dk_clients', 'dk_suppliers', 'dk_sales', 'dk_returns', 'dk_purchases', 'dk_moves', 'dk_cash', 'dk_debtpay', 'dk_employees', 'dk_settings', 'dk_log'];
 

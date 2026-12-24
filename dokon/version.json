@@ -1,13 +1,19 @@
 {
-  "version": "2.1.0",
-  "date": "2026-12-23",
+  "version": "2.2.0",
+  "date": "2026-12-24",
   "notes": [
-    "Bir nechta kompyuter va telefon bitta do'kon bilan ishlaydi: yozuvlar serverga o'zi ko'chadi, internet uzilsa ham sotuv to'xtamaydi",
-    "Serverga ulash: Sozlamalar → Server, PASO Uslugadagi rahbar logini va paroli bilan bir marta",
-    "Usluga va Zakatovkaga nasiyaga mol berish: o'z ilovasidan so'raydi, do'kon qoldiqni tekshirib o'zi beradi, qolmagan mol berilmaydi. Kassirga xabar chiqadi, hammasi yangi «Usluga va Zakatovka» oynasida",
-    "Nasiyaga sotilganda chek mijozga SMS bo'lib o'zi ketadi: Usluga uchun o'rnatilgan PASO SMS telefonidan"
+    "Ilovadan oldingi (daftardagi) qarzlarni bir marta kiritib olish: Nasiya → «Eski qarz». Savdo, kassa va foydaga qo'shilmaydi",
+    "To'lov avval eski qarzni yopadi, unga ham muddat qo'yish va eslatma yuborish mumkin"
   ],
   "log": [
+    {
+      "v": "2.2.0",
+      "date": "2026-12-24",
+      "notes": [
+        "Ilovadan oldingi (daftardagi) qarzlarni bir marta kiritib olish: Nasiya → «Eski qarz». Savdo, kassa va foydaga qo'shilmaydi",
+        "To'lov avval eski qarzni yopadi, unga ham muddat qo'yish va eslatma yuborish mumkin"
+      ]
+    },
     {
       "v": "2.1.0",
       "date": "2026-12-23",
@@ -110,20 +116,20 @@
     "icon-192.png": "f2cbfa0e9e4dd1db631d142c923b275bd56d66fb1ca7b1415094ab37c8dda596",
     "icon-512.png": "1532232c535690a95dc3d97cf14de118582b736fcf3b71872d54a4f6f1b1de21",
     "icon-maskable.png": "3774274877987b8f2ff94c75e1227273e757fe93e595f8e90993f6bb0f2458a6",
-    "index.html": "eca4d70d3515932e2fc3c8d58389407f78ce1e0f408d149a19b17168d7db6f35",
-    "js/boot.js": "bda8976334bc8758e79895e3831ab968e781d64490afe43664d1932be979733d",
-    "js/core.js": "1d6ab70de9c953c071e132335324670d075de92b42a5e7f47c88919cd52346f0",
+    "index.html": "7984a77796f2f286bbc92e20146d63318dd3613636807165ca70fb75256149ec",
+    "js/boot.js": "5323aa3cef437f3e2e37650bb08547d1742d1f6e20e0d9f860add8a3ff042330",
+    "js/core.js": "e8f916420be273984bf223c8aa818b7ba31b0e6a0c540b4a15a55437d314b8d1",
     "js/dash.js": "caefa1f531d8be64387bf891fad5fb209435d67c34ac86415fd11079355c20e1",
     "js/host.js": "d6a068767d39348683cff75187db55caca98e2c50f9adfcb664ec933dd9ee92f",
     "js/keys.js": "65730f783e10303e6e33d965fb734ca4808416adb8759dc3b30d4256f1150b74",
     "js/koprik.js": "5967e3ec21a97294501e58dcd84771f02ebc939f26d760324d3b9c508fbb359c",
-    "js/logic.js": "14802ae37f1a24df46ea84cda1b2ad9708b4332f9f14339300479a5ec44dd555",
+    "js/logic.js": "b436419c5e72387ce520ccb0461e89fff854e047c05a06241479cb25d6fdba88",
     "js/logo.js": "66282c25abd7ee2674def1857b7d353f86af40c1f3d05ed65735a379e7b50e1c",
     "js/pos.js": "56418c9ebc21bcddf38e718c53db90914d06ab961577785062a064893aeca91b",
     "js/scan.js": "e3078d4cc2a67dfcd131351d4e2dfeeecfa1a0fa9a2414bf057d8b9f9e1c9efa",
     "js/sms.js": "db4d94febc87d56b24fa0e0e24fa4841c6e4599886ed4571d87bc347ef9a17c1",
     "js/sync.js": "ba7f4b80ad38fe88073a878e7ab362d27cde3ca357d279aab14c47e3e8c64a87",
-    "js/views.js": "87dc046947ee2e6ab88b9aeefa4d88fc6d04183b26b728dbb2d322227d5afeef",
+    "js/views.js": "1eb7fdd0df34965acdc648b6d35729d2f016e24ada368b8d348c100f02ad65d5",
     "js/views2.js": "b837aa4c671a1fff4aeeb90373114212ebbd7238b955535e55103509f438d1b9",
     "lib/fb/firebase-app.js": "b31b73ef9ea34109347bc037e6070d53df66be6f3651cca615686bedcf5806d5",
     "lib/fb/firebase-auth.js": "36185d11170c1110964d49dcf638cdf5f2622981dbbb3fd61526651e95aaab79",
