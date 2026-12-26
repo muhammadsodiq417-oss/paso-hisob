@@ -430,7 +430,7 @@ const EMBEDDED_FIREBASE_CONFIG = {
   appId: "1:237200097547:web:18db862e888ddb0b2a620e"
 };
 
-const APP_VERSION = '1.4';
+const APP_VERSION = '1.4.1';
 const FB_VERSION = '10.12.2';
 const FB_BASE = `https://www.gstatic.com/firebasejs/${FB_VERSION}`;
 const COLS = ['services','clients','employees','orders','payments','settings'];
@@ -672,7 +672,7 @@ const Store = {
         if (snap.metadata.hasPendingWrites) this.pending.add(col); else this.pending.delete(col);
         if (real) this.ver++;
         if (!this.ready && this.loaded.size === COLS.length) this.ready = true;
-        if (this.ready && this.synced.size === COLS.length) Migrate.auto();
+        if (this.ready && this.synced.size === COLS.length) { Migrate.auto(); PinSec.migrateAll() }
         // faqat haqiqiy o'zgarishda to'liq qayta chizish; sinxron belgisi uchun yengil yangilash
         if (real || first || !wasReady || wasSynced !== this.synced.has(col)) scheduleRender(); else scheduleChrome();
       }, err => {
@@ -749,6 +749,44 @@ const Session = {
   get user(){ const u = this.id && Store.get('employees', this.id); return u && !u.deleted && u.active !== false ? u : null },
   isAdmin(){ return this.user?.role === 'admin' },
   set(id){ this.id = id; id ? LS.set('paso_session', id) : LS.del('paso_session') },
+};
+
+/* ===================== PIN himoyasi ===================== */
+// PIN serverda ochiq saqlanmaydi: PBKDF2 (150 000 marta SHA-256) + har hodimga alohida tasodifiy tuz.
+const PinSec = {
+  ok: !!(window.crypto && crypto.subtle),
+  salt(){ const b = crypto.getRandomValues(new Uint8Array(16)); return [...b].map(x => x.toString(16).padStart(2, '0')).join('') },
+  async hash(pin, salt){
+    const k = await crypto.subtle.importKey('raw', new TextEncoder().encode(String(pin)), 'PBKDF2', false, ['deriveBits']);
+    const b = await crypto.subtle.deriveBits({name: 'PBKDF2', salt: new TextEncoder().encode('paso-usluga:' + salt), iterations: 150000, hash: 'SHA-256'}, k, 256);
+    return [...new Uint8Array(b)].map(x => x.toString(16).padStart(2, '0')).join('');
+  },
+  // saqlanadigan maydonlar: ochiq PIN o'rniga tuz va xesh
+  async fields(pin){
+    if (!this.ok) return {pin: String(pin)};
+    const s = this.salt(); return {pinSalt: s, pinHash: await this.hash(pin, s), pin: null};
+  },
+  has(e){ return !!(e && (e.pinHash || (e.pin != null && e.pin !== ''))) },
+  async match(e, pin){
+    if (!e || !/^\d{4}$/.test(String(pin))) return false;
+    if (e.pinHash && e.pinSalt) return this.ok && (await this.hash(pin, e.pinSalt)) === e.pinHash;
+    return e.pin != null && String(e.pin) === String(pin);
+  },
+  // eski ochiq PIN'larni bir marta xeshga o'tkazish
+  running: false, done: false,
+  async migrateAll(){
+    if (!this.ok || this.running || this.done) return;
+    this.running = true;
+    try {
+      for (const e of [...Store.data.employees.values()]) {
+        if (e.pin == null || e.pin === '') continue;
+        const f = e.pinHash && e.pinSalt ? {pin: null} : await this.fields(String(e.pin));
+        const cur = Store.get('employees', e.id);
+        if (cur && String(cur.pin) === String(e.pin)) Store.save('employees', {id: e.id, ...f}, {silent: true});
+      }
+      this.done = true;
+    } catch (err) { console.error('PIN migratsiya', err) } finally { this.running = false }
+  },
 };
 
 /* ===================== derived data ===================== */
@@ -1271,14 +1309,14 @@ function setupHTML(){
     </div></form>`;
 }
 function bindSetup(){
-  $('#setup').addEventListener('submit', e => {
+  $('#setup').addEventListener('submit', async e => {
     e.preventDefault(); const f = new FormData(e.target);
     const pin = String(f.get('pin') || ''), pin2 = String(f.get('pin2') || '');
     if (!/^\d{4}$/.test(pin)) return toast("PIN 4 ta raqam bo'lsin", 'bad');
     if (pin !== pin2) return toast('PIN-kodlar mos emas', 'bad');
     saveSettings({company: String(f.get('company') || 'PASO').trim() || 'PASO', phone: DEFAULT_SETTINGS.phone, regularThreshold: 3, template: DEFAULT_TPL});
     if (!services(true).length) DEFAULT_SERVICES.forEach((n, i) => Store.save('services', {name: n, unit: 'juft', price: +f.get('p' + i) || 0, priceRegular: 0, active: true, order: i}));
-    const a = Store.save('employees', {name: String(f.get('name')).trim(), role: 'admin', pin, title: 'Administrator', skills: [], kpiDaily: 0, kpiMonthly: 0, rate: 0, active: true});
+    const a = Store.save('employees', {name: String(f.get('name')).trim(), role: 'admin', ...(await PinSec.fields(pin)), title: 'Administrator', skills: [], kpiDaily: 0, kpiMonthly: 0, rate: 0, active: true});
     Session.set(a.id); state.screen = ''; state.view = 'bugun';
     try { navigator.storage?.persist?.() } catch {}
     toast('Xush kelibsiz! Endi hodimlarni qo\'shing', 'good'); render();
@@ -1296,12 +1334,13 @@ function loginHTML(){
     <div class="pad">${[1,2,3,4,5,6,7,8,9].map(n => `<button data-act="pin" data-k="${n}">${n}</button>`).join('')}<span></span><button data-act="pin" data-k="0">0</button><button data-act="pin-del" aria-label="O'chirish">⌫</button></div>
   </div>`;
 }
-function pinKey(k){
+async function pinKey(k){
   if (state.pin.length >= 4) return;
   state.pin += k; render();
   if (state.pin.length === 4) {
     const e = Store.get('employees', state.loginEmp);
-    if (e && String(e.pin) === state.pin) {
+    if (e && await PinSec.match(e, state.pin)) {
+      if (e.pin != null && e.pin !== '' && PinSec.ok) Store.save('employees', {id: e.id, ...(await PinSec.fields(state.pin))}, {silent: true});
       Session.set(e.id); state.pin = ''; state.loginEmp = null; state.screen = ''; state.view = e.role === 'admin' ? 'bugun' : 'ishlarim';
       try { navigator.storage?.persist?.() } catch {}
       toast(`Xush kelibsiz, ${e.name}!`, 'good'); render();
@@ -1982,21 +2021,22 @@ function openEmpForm(e = null){
     <div class="grid2 stack"><label class="fld"><span>Lavozim nomi</span><input class="inp" name="title" id="e-title" value="${esc(e?.title || '')}" placeholder="${esc(titleFromSkills([...skills]) || 'Masalan: Lazerchi')}"></label>
       <label class="fld"><span>Rol</span><select class="inp" name="role"><option value="hodim" ${e?.role !== 'admin' ? 'selected' : ''}>Hodim (faqat o'zini ko'radi)</option><option value="admin" ${e?.role === 'admin' ? 'selected' : ''}>Admin (hammasini boshqaradi)</option></select></label></div>
     <div class="grid3"><label class="fld"><span>Kunlik reja (juft)</span><input class="inp" name="kpiDaily" type="number" inputmode="numeric" min="0" value="${+e?.kpiDaily || ''}"></label><label class="fld"><span>Oylik reja (juft)</span><input class="inp" name="kpiMonthly" type="number" inputmode="numeric" min="0" value="${+e?.kpiMonthly || ''}"></label><label class="fld"><span>Ishbay haq (so'm/juft)</span><input class="inp" name="rate" type="number" inputmode="numeric" min="0" value="${+e?.rate || ''}"></label></div>
-    <div class="grid2 stack"><label class="fld"><span>PIN-kod (4 raqam)</span><input class="inp" name="pin" inputmode="numeric" maxlength="4" value="${esc(e?.pin || '')}" placeholder="••••"></label>
+    <div class="grid2 stack"><label class="fld"><span>${e && PinSec.has(e) ? "Yangi PIN (o'zgartirmasangiz bo'sh qoldiring)" : 'PIN-kod (4 raqam)'}</span><input class="inp" name="pin" type="password" inputmode="numeric" maxlength="4" autocomplete="new-password" placeholder="••••"></label>
       <label class="switch" style="align-self:end;height:44px"><input type="checkbox" name="active" ${e?.active !== false ? 'checked' : ''}> Faol (tizimga kira oladi)</label></div>
   </div></form>
   <div class="mf"><button class="btn" data-act="close">Bekor</button><button class="btn pri" data-x="save">${I.check} Saqlash</button></div>`, {onMount: (el, m) => {
-    el.addEventListener('click', ev => {
+    el.addEventListener('click', async ev => {
       const b = ev.target.closest('[data-x]'); if (!b) return;
       if (b.dataset.x === 'sk') { skills.has(b.dataset.id) ? skills.delete(b.dataset.id) : skills.add(b.dataset.id); b.classList.toggle('on'); $('#e-title', el).placeholder = titleFromSkills([...skills]) || 'Masalan: Lazerchi' }
       if (b.dataset.x === 'save') {
         const f = new FormData($('#eform', el)), name = String(f.get('name') || '').trim(), pin = String(f.get('pin') || '').trim(), role = f.get('role'), active = !!f.get('active');
         if (!name) return toast('Ismni kiriting', 'bad');
-        if (!/^\d{4}$/.test(pin)) return toast("PIN 4 ta raqam bo'lsin", 'bad');
-        if (employees(true).some(x => x.id !== e?.id && String(x.pin) === pin && x.active !== false)) return toast('Bu PIN boshqa hodimda bor — boshqasini tanlang', 'bad');
+        const keep = !pin && e && PinSec.has(e);
+        if (!keep && !/^\d{4}$/.test(pin)) return toast("PIN 4 ta raqam bo'lsin", 'bad');
+        if (!keep) for (const x of employees(true)) if (x.id !== e?.id && x.active !== false && await PinSec.match(x, pin)) return toast('Bu PIN boshqa hodimda bor — boshqasini tanlang', 'bad');
         const admins = employees(true).filter(x => x.role === 'admin' && x.active !== false && x.id !== e?.id);
         if (e?.role === 'admin' && (role !== 'admin' || !active) && !admins.length) return toast("Kamida bitta faol admin qolishi kerak", 'bad');
-        Store.save('employees', {...(e ? {id: e.id} : {}), name, phone: normPhone(f.get('phone')), skills: [...skills], title: String(f.get('title') || '').trim(), role, kpiDaily: +f.get('kpiDaily') || 0, kpiMonthly: +f.get('kpiMonthly') || 0, rate: +f.get('rate') || 0, pin, active});
+        Store.save('employees', {...(e ? {id: e.id} : {}), name, phone: normPhone(f.get('phone')), skills: [...skills], title: String(f.get('title') || '').trim(), role, kpiDaily: +f.get('kpiDaily') || 0, kpiMonthly: +f.get('kpiMonthly') || 0, rate: +f.get('rate') || 0, ...(keep ? {} : await PinSec.fields(pin)), active});
         closeModal(m); toast('Saqlandi', 'good');
       }
     });
@@ -2057,13 +2097,13 @@ function openPinChange(){
   openModal(`<div class="mh"><h2>PIN-ni o'zgartirish</h2><button class="icon-btn" data-act="close">${I.x}</button></div>
   <div class="mb"><div style="display:flex;flex-direction:column;gap:10px"><label class="fld"><span>Hozirgi PIN</span><input class="inp" id="pc-o" inputmode="numeric" maxlength="4" type="password"></label><label class="fld"><span>Yangi PIN</span><input class="inp" id="pc-n" inputmode="numeric" maxlength="4" type="password"></label></div></div>
   <div class="mf"><button class="btn" data-act="close">Bekor</button><button class="btn pri" data-x="ok">Saqlash</button></div>`, {cls: 'sm', onMount: (el, m) => {
-    el.addEventListener('click', e => {
+    el.addEventListener('click', async e => {
       if (!e.target.closest('[data-x="ok"]')) return;
       const u = Session.user, o = $('#pc-o', el).value, n = $('#pc-n', el).value;
-      if (String(u.pin) !== o) return toast("Hozirgi PIN noto'g'ri", 'bad');
+      if (!await PinSec.match(u, o)) return toast("Hozirgi PIN noto'g'ri", 'bad');
       if (!/^\d{4}$/.test(n)) return toast("PIN 4 ta raqam bo'lsin", 'bad');
-      if (employees(true).some(x => x.id !== u.id && String(x.pin) === n)) return toast('Bu PIN band', 'bad');
-      Store.save('employees', {id: u.id, pin: n}); closeModal(m); toast("PIN o'zgartirildi", 'good');
+      for (const x of employees(true)) if (x.id !== u.id && await PinSec.match(x, n)) return toast('Bu PIN band', 'bad');
+      Store.save('employees', {id: u.id, ...(await PinSec.fields(n))}); closeModal(m); toast("PIN o'zgartirildi", 'good');
     });
   }});
 }
@@ -2199,6 +2239,7 @@ async function boot(){
   state.splashUntil = Date.now() + (first ? 1250 : 0);
   if ('serviceWorker' in navigator && /^https?:$/.test(location.protocol)) navigator.serviceWorker.register('sw.js').catch(() => {});
   await Store.init();
+  if (Store.mode === 'local') PinSec.migrateAll();
   scheduleRender();
   setInterval(() => Bot.processQueue(), 60000);
   setInterval(() => { if (state.screen === 'shell' && !modals.some(m => !m.live) && !document.activeElement?.matches?.('input,textarea,select')) renderView() }, 60000);

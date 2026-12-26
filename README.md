@@ -1,4 +1,4 @@
-# PASO — usluga xizmatlari hisob-kitobi (v1.4)
+# PASO — usluga xizmatlari hisob-kitobi (v1.4.1)
 
 Veb ilova: buyurtmalar, mijozlar, nasiya, ustalar KPI'si va kunlik statistika.
 Ma'lumotlar Firebase serverida saqlanadi, har bir telefon va kompyuterda offline nusxasi ham turadi.
@@ -37,6 +37,7 @@ Telefonda saytni ochib, brauzer menyusidan **"Bosh ekranga qo'shish"**ni tanlang
 - Har bir qurilma ma'lumotni o'zida ham saqlaydi: internet uzilsa ham ishlayverasiz, keyin o'zi sinxronlanadi.
 - Har kuni avtomatik zaxira olinadi (oxirgi 14 kun), uni **Sozlamalar → Zaxira → Faylga yuklab olish** orqali faylga ham saqlash mumkin.
 - O'chirilgan buyurtma yoki mijozlar butunlay yo'qolmaydi — zaxiradan qaytarish mumkin.
+- Hodim PIN-kodlari serverda ochiq saqlanmaydi (v1.4.1): har biri alohida tuz bilan PBKDF2 orqali shifrlanadi. Eski PIN'lar ilova birinchi ochilganda o'zi shifrlanadi, hodimlar o'sha PIN bilan kiraveradi.
 - Eslatma: ustalarga cheklov ilova ichida qo'yilgan. Har bir hodimga alohida login (to'liq himoya) keyingi bosqichda qo'shiladi.
 
 ## PASO Do'kon (savdo va kassa)
