@@ -1,0 +1,5 @@
+node_modules/
+chiqish/
+*.keystore
+*.jks
+*.parol
