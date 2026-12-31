@@ -153,7 +153,7 @@ function handleCode(code){
 function openQtySheet(p){
   const u = unitOf(p.unit), price = pPrice(p), st = derive().stockOf(p.id), mx = Math.max(0, q3(st - Cart.inCart(p.id)));
   if (mx <= 0) { beep(220, 120); return toast(st <= 0 ? `${p.name}: omborda qolmagan` : `${p.name}: omborda ${fmtQty(st)} ${u.name} bor — hammasi savatda`, 'bad') }
-  const presets = {kg: [0.1, 0.25, 0.5, 1, 2, 5], l: [0.25, 0.5, 1, 1.5, 2, 5], sm: [10, 25, 50, 100, 150, 200]}[p.unit] || [0.5, 1, 2, 3, 5, 10];
+  const presets = {kg: [0.1, 0.25, 0.5, 1, 2, 5], l: [0.25, 0.5, 1, 1.5, 2, 5], sm: [10, 25, 50, 100, 150, 200], mm: [10, 50, 100, 200, 500, 1000], gramm: [50, 100, 200, 250, 500, 1000], ml: [50, 100, 200, 250, 500, 1000], dm2: [5, 10, 20, 30, 50, 100]}[p.unit] || [0.5, 1, 2, 3, 5, 10];
   let val = '', mode = 'qty';
   const m = openModal(`<div class="mh"><div style="flex:1;min-width:0"><h3>${esc(p.name)}</h3><div class="small muted">${money(price)} / ${esc(u.name)} · olish mumkin: <b>${fmtQty(mx)} ${esc(u.name)}</b></div></div><button class="icon-btn" data-act="close">${I.x}</button></div>
     <div class="mb">${seg('qs-m', [['qty', `Miqdor (${u.name})`], ['sum', "Summa bo'yicha (so'm)"]], 'qty')}

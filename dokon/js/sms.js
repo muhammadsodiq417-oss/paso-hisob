@@ -31,7 +31,7 @@ const Sms = {
   via(){ const c = this.cfg(); return Sync.kind === 'paso' ? 'paso' : c.key && digits(c.from).length >= 12 ? 'http' : '' },
   auto(){ return this.cfg().mode === 'auto' && !!this.via() },
   can(){ return this.via() === 'paso' || this.auto() },   // tugma bosilsa dasturning o'zi yubora oladi
-  only(){ return S().smsFor || (this.via() === 'http' ? 'hamma' : 'nasiya') },
+  only(){ return S().smsFor || 'hamma' },
   debt(){ return S().smsDebt ?? this.via() === 'http' },
   wants(s){ return !!s.clientId && !partyOf(s.clientId) && !!S().smsReceipt && this.auto() && (this.only() === 'hamma' || s.debt > 0) },
   to(p){ const n = normPhone(p || ''); return /^\+\d{11,15}$/.test(n) ? n : '' },
@@ -133,7 +133,7 @@ function smsCardHTML(){
   const seg2 = (k, xs, on) => `<div class="seg" style="margin-bottom:10px">${xs.map(([v, l]) => `<button class="${on === v ? 'on' : ''}" data-act="set" data-k="${k}" data-v="${v}">${l}</button>`).join('')}</div>`;
   return `<div class="card"><div class="card-h"><h3>Mijozga SMS</h3>${pill ? `<span class="pill ${pill[0]}">${pill[1]}</span>` : ''}</div>${seg2('smsMode', [['auto', 'Avtomatik'], ['manual', 'Bir bosishda'], ['off', "O'chiq"]], mode)}${qanday}
     ${mode !== 'off' && (paso || mode === 'auto') ? `<div class="row-gap" style="margin-bottom:12px"><button class="btn" data-act="sms-test" ${via ? '' : 'disabled'}>${I.send} Sinov SMS</button></div>` : ''}
-    ${mode === 'auto' ? `<div class="fld"><span>Qaysi sotuvda ketsin</span>${seg2('smsFor', [['nasiya', 'Nasiyaga sotilganda'], ['hamma', 'Mijoz tanlangan har sotuvda']], Sms.only())}</div>` : ''}
+    ${mode === 'auto' ? `<div class="fld"><span>Qaysi sotuvda ketsin</span>${seg2('smsFor', [['hamma', 'Doimiy mijozga har chekda'], ['nasiya', 'Faqat nasiyaga sotilganda']], Sms.only())}</div>` : ''}
     ${mode !== 'off' ? `<div style="display:flex;flex-direction:column;gap:8px">${sw('smsReceipt', 'Mijozga SMS chek yuborilsin')}${mode === 'auto' ? sw('smsDebt', "Qarz to'langanda ham SMS ketsin", Sms.debt()) + sw('smsLow', 'Mahsulot kam qolsa administratorga SMS') : ''}</div>
     <details style="margin-top:12px"><summary>SMS matni</summary><textarea class="inp" data-set="smsTpl" rows="3" style="margin-top:8px" data-noenter="1" placeholder="${esc(DEFAULT_SMS_TPL)}">${esc(st.smsTpl || '')}</textarea>
       <p class="help">O'zgaruvchilar: {dokon} {chek} {sana} {jami} {tolandi} {qarz} {nasiya} {muddat} {umumiy_qarz} {mahsulotlar} {mijoz} {tel}</p></details>

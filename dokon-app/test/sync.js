@@ -109,7 +109,7 @@ T("ikki oyna: serverga bittasi ulanadi, yozuvlar ikkalasida ham ko'rinadi va yub
   await a2.waitForFunction(() => Sync.ok); const b = await yangi(m, e); await sotuv(a2, 'p_yelim', 2); await b.waitForFunction(() => derive().stockOf('p_yelim') === 8); await sotuv(b, 'p_yelim', 1); await a2.waitForFunction(() => derive().stockOf('p_yelim') === 7);
   await a.close(); await a2.waitForFunction(() => Sync.refs && Sync.ok, null, {timeout: 15000}); await sotuv(a2, 'p_yelim', 1); await b.waitForFunction(() => derive().stockOf('p_yelim') === 6);
 });
-const ESKI = '/tmp/claude-0/s/540521304153/scratchpad/paso-hisob';
+const ESKI = process.env.ESKI122 || '';
 T("1.2.2 da o'z Firebase serveriga ulangan do'kon: yangilanganda internetsiz ham ochiladi, yuborilmagan sotuv yo'qolmaydi", async m => {
   if (!fs.existsSync(ESKI + '/dokon')) return; const e = await emu({rules: path.join(ROOT, 'firestore.rules')}), K = 'abcdefabcdef1234', d = tmp(); fs.cpSync(ESKI + '/dokon', d + '/dokon', {recursive: true}); fs.cpSync(path.join(ROOT, 'dokon/lib/fb'), d + '/dokon/fb', {recursive: true});
   // eski dastur sinov serveriga ulanadigan qilinadi (kutubxonasi va manzili), qolgani o'sha

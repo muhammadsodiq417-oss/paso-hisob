@@ -60,7 +60,7 @@ T("xotira ishlamasa ogohlantiradi", async m => {
   const p = await m.open(c); await sleep(200); ok(/saqlanmayapti/i.test(await p.innerText('#banner')), 'ogohlantirish yo\'q');
 });
 T("1.2.2 versiyadagi yozuvlar yangi versiyada ochiladi", async m => {
-  const s = await serve(fs.existsSync('/tmp/claude-0/s/540521304153/scratchpad/paso-hisob/dokon') ? '/tmp/claude-0/s/540521304153/scratchpad/paso-hisob' : ROOT); m.closers.push(() => s.close());
+  const eski = process.env.ESKI122 || ''; if (!fs.existsSync(eski + '/dokon')) return; const s = await serve(eski); m.closers.push(() => s.close());
   const c = await m.ctx(), p = await m.open(c, {url: s.url + '/dokon/'}); eq(await p.evaluate(() => APP_VERSION), '1.2.2');
   await sotuv(p, 'p_yelim', 4); await p.evaluate(() => { Cart.add(Store.get('dk_products', 'p_ip'), 2); LS.set('theme', 'dark') }); await sleep(300);
   s.root = ROOT; await qayta(p);

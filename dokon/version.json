@@ -1,10 +1,19 @@
 {
-  "version": "2.2.1",
-  "date": "2026-12-24",
+  "version": "2.3.0",
+  "date": "2026-12-31",
   "notes": [
-    "Telefonda tez terilgan raqam endi shtrix-kod deb olinmaydi, maydonda qoladi"
+    "Yangi o'lchov birliklari: metr, mm, dm², m², gramm, tonna, ml, juft, pachka, quti, rulon, to'plam. Uzunlik, og'irlik, hajm va yuza kasr bilan ham sotiladi (1,5 metr)",
+    "Doimiy mijozga har chekda SMS o'zi ketadi, naqd sotuvda ham (PASO serveriga ulangan do'konda, Uslugadagi PASO SMS telefonidan). Faqat nasiyada ketsin desangiz: Sozlamalar → Mijozga SMS"
   ],
   "log": [
+    {
+      "v": "2.3.0",
+      "date": "2026-12-31",
+      "notes": [
+        "Yangi o'lchov birliklari: metr, mm, dm², m², gramm, tonna, ml, juft, pachka, quti, rulon, to'plam. Uzunlik, og'irlik, hajm va yuza kasr bilan ham sotiladi (1,5 metr)",
+        "Doimiy mijozga har chekda SMS o'zi ketadi, naqd sotuvda ham (PASO serveriga ulangan do'konda, Uslugadagi PASO SMS telefonidan). Faqat nasiyada ketsin desangiz: Sozlamalar → Mijozga SMS"
+      ]
+    },
     {
       "v": "2.2.1",
       "date": "2026-12-24",
@@ -122,21 +131,21 @@
     "icon-192.png": "f2cbfa0e9e4dd1db631d142c923b275bd56d66fb1ca7b1415094ab37c8dda596",
     "icon-512.png": "1532232c535690a95dc3d97cf14de118582b736fcf3b71872d54a4f6f1b1de21",
     "icon-maskable.png": "3774274877987b8f2ff94c75e1227273e757fe93e595f8e90993f6bb0f2458a6",
-    "index.html": "ebe6378106e3ea8e47a512b29c82ed1ebef8a5fa523fb1428483ad3ed60dc4ad",
+    "index.html": "d0e055748dc6f94ef40f2fc35dcbe90bfe29c5a831f9a1a01a5c52c2dd15a387",
     "js/boot.js": "5323aa3cef437f3e2e37650bb08547d1742d1f6e20e0d9f860add8a3ff042330",
-    "js/core.js": "1c1591ef2c29c09bb86cb25cd178c93114071dd307a759115dde6e5429720323",
+    "js/core.js": "6b528335be6a78f587eeba3cd79c50ccbb6e89a2fc002e91743332b1c0a573e0",
     "js/dash.js": "caefa1f531d8be64387bf891fad5fb209435d67c34ac86415fd11079355c20e1",
     "js/host.js": "d6a068767d39348683cff75187db55caca98e2c50f9adfcb664ec933dd9ee92f",
     "js/keys.js": "65730f783e10303e6e33d965fb734ca4808416adb8759dc3b30d4256f1150b74",
     "js/koprik.js": "5967e3ec21a97294501e58dcd84771f02ebc939f26d760324d3b9c508fbb359c",
-    "js/logic.js": "b436419c5e72387ce520ccb0461e89fff854e047c05a06241479cb25d6fdba88",
+    "js/logic.js": "05b4e0a6627be0213dd496ae6ca272a76a5b1e58ffbce450102fea13674f744f",
     "js/logo.js": "66282c25abd7ee2674def1857b7d353f86af40c1f3d05ed65735a379e7b50e1c",
-    "js/pos.js": "56418c9ebc21bcddf38e718c53db90914d06ab961577785062a064893aeca91b",
+    "js/pos.js": "0c9140a6c19b4429c9e219df9059de2ffd7e2011faa2f02c2d6c5824ddaaa232",
     "js/scan.js": "b9197e5ad63bb66cc2104603c7ed7e0194dd6fbf01b96641aceaafc591c6fdfe",
-    "js/sms.js": "db4d94febc87d56b24fa0e0e24fa4841c6e4599886ed4571d87bc347ef9a17c1",
+    "js/sms.js": "c4f81f31dc9d072baa07e8f532830edbc183ccdfc18339c66c7fe98c8cd1e19a",
     "js/sync.js": "ba7f4b80ad38fe88073a878e7ab362d27cde3ca357d279aab14c47e3e8c64a87",
     "js/views.js": "1eb7fdd0df34965acdc648b6d35729d2f016e24ada368b8d348c100f02ad65d5",
-    "js/views2.js": "b837aa4c671a1fff4aeeb90373114212ebbd7238b955535e55103509f438d1b9",
+    "js/views2.js": "26d3e5c4e79a1d7f4b034400950bfc89848ba6d990c2cf32acbca3b0e530c5fe",
     "lib/fb/firebase-app.js": "b31b73ef9ea34109347bc037e6070d53df66be6f3651cca615686bedcf5806d5",
     "lib/fb/firebase-auth.js": "36185d11170c1110964d49dcf638cdf5f2622981dbbb3fd61526651e95aaab79",
     "lib/fb/firebase-firestore.js": "009e191e8068b53ccfc670e023e87ed2c3fb42a12497f7e6ef29ab1eddb1535f",

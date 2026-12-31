@@ -13,19 +13,24 @@ const ACC = {
 const ACC_KEYS = Object.keys(ACC);
 const accCur = a => a === 'avans' ? 'UZS' : (ACC[a]?.cur || 'UZS');
 const accName = a => a === 'avans' ? 'Avansdan' : (ACC[a]?.short || a);
-const DEFAULT_UNITS = [{id: 'dona', name: 'dona', frac: false}, {id: 'kg', name: 'kg', frac: true}, {id: 'l', name: 'litr', frac: true}, {id: 'sm', name: 'sm', frac: true}];
+const DEFAULT_UNITS = [
+  ...['dona', 'juft', 'pachka', 'quti', 'rulon', "to'plam"].map(n => ({id: n, name: n, frac: false})),
+  ...[['kg', 'kg'], ['gramm', 'gramm'], ['tonna', 'tonna'], ['l', 'litr'], ['ml', 'ml'], ['mm', 'mm'], ['sm', 'sm'], ['metr', 'metr'], ['dm2', 'dm²'], ['m2', 'm²']].map(([id, name]) => ({id, name, frac: true})),
+];
 const DEFAULT_SETTINGS = {
   shop: 'PASO', phone: '+998 99 302 99 97', address: '', footer: 'Xaridingiz uchun rahmat!', inn: '',
   rate: 12800, rateAt: 0, round: 100, units: DEFAULT_UNITS,
   cats: ['Charm', 'Taglik', 'Yelim', 'Ip', 'Furnitura', 'Boshqa'],
   expCats: ['Ijara', 'Oylik', 'Transport', 'Kommunal', 'Soliq', 'Boshqa'],
   receiptW: 80, lowDefault: 5, botToken: '', botUsername: '', tgReceipt: false, tgLow: true,
-  smsMode: '', smsFor: '', smsFrom: '', smsKey: '', smsTpl: '', smsReceipt: true, smsDebt: null, smsLow: false,   // bo'sh: PASO serveriga ulansa avtomatik, nasiya cheki
+  smsMode: '', smsFor: '', smsFrom: '', smsKey: '', smsTpl: '', smsReceipt: true, smsDebt: null, smsLow: false,   // bo'sh: PASO serveriga ulansa avtomatik, mijoz tanlangan har chekda
   autoLock: 10, retAdmin: true, cashAdmin: true,      // xavfsizlik: avtomatik qulf (daqiqa), qaytarish va kassa amallari uchun admin PIN
 };
 function S(){ return {...DEFAULT_SETTINGS, ...(Store.get('dk_settings', 'main') || {})} }
 function saveSettings(p){ Store.save('dk_settings', {id: 'main', ...p}) }
-const units = () => S().units || DEFAULT_UNITS;
+// asosiy birliklar doim bor: ro'yxati avval saqlangan do'konda ham yangi qo'shilgani (metr) chiqadi
+// do'kon o'zi kasrli qilib qo'shgan birlik (masalan pachka) kasrli qoladi
+const units = () => { const own = S().units || [], b = new Set(DEFAULT_UNITS.map(u => u.id)); return [...DEFAULT_UNITS.map(u => ({...u, frac: u.frac || own.some(x => x.id === u.id && x.frac)})), ...own.filter(u => !b.has(u.id))] };
 const unitOf = id => units().find(u => u.id === id) || {id, name: id || 'dona', frac: false};
 const unitName = id => unitOf(id).name;
 const fracUnit = id => !!unitOf(id).frac;

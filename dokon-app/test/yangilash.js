@@ -16,7 +16,7 @@ async function och(m){
   await p.evaluate(() => navigator.serviceWorker.ready); await p.waitForFunction(() => !!navigator.serviceWorker.controller); return {srv, c, p};
 }
 // yangi to'plam o'rnashdi va yangi service worker to'liq ishga tushdi (eskisining keshi undan sal oldin o'chadi)
-const kesh = async (p, v) => { for (let i = 0; i < 100; i++) { if (await p.evaluate(async v => { const r = await navigator.serviceWorker.getRegistration(); return (await caches.keys()).join() === 'dokon-v' + v && r.active?.state === 'activated' && !r.installing && !r.waiting }, v)) return; await sleep(100) } throw new Error('kesh almashmadi: ' + await p.evaluate(async () => { const r = await navigator.serviceWorker.getRegistration(), K = await caches.keys(); return JSON.stringify([await Promise.all(K.map(async k => k + ' ' + (await (await caches.open(k)).keys()).length)), r.active?.state, !!r.installing, !!r.waiting]) })) };
+const kesh = async (p, v) => { for (let i = 0; i < 100; i++) { if (await p.evaluate(async v => { const r = await navigator.serviceWorker.getRegistration(), k = 'dokon-v' + v; return (await caches.keys()).join() === k && (await (await caches.open(k)).keys()).length > 20 && r.active?.state === 'activated' && !r.installing && !r.waiting }, v)) return; await sleep(100) } throw new Error('kesh almashmadi: ' + await p.evaluate(async () => { const r = await navigator.serviceWorker.getRegistration(), K = await caches.keys(); return JSON.stringify([await Promise.all(K.map(async k => k + ' ' + (await (await caches.open(k)).keys()).length)), r.active?.state, !!r.installing, !!r.waiting]) })) };
 const ver = p => p.evaluate(() => APP_VERSION);
 
 T("versiya raqami hamma faylda bir xil", async () => {
@@ -48,7 +48,7 @@ T("yangilanish yarmida uzilsa eski versiya butun qoladi", async m => {
   srv.off = true; await p.reload(); await shell(p); eq(await ver(p), VER, 'internetsiz'); eq(await qoldiq(p, 'p_yelim'), 10);
 });
 T("1.2.2 dan yangi versiyaga o'tadi", async m => {
-  const eski = '/tmp/claude-0/s/540521304153/scratchpad/paso-hisob'; if (!fs.existsSync(eski + '/dokon')) return;
+  const eski = process.env.ESKI122 || ''; if (!fs.existsSync(eski + '/dokon')) return;
   const srv = await serve(eski); m.closers.push(() => srv.close()); const c = await m.ctx({serviceWorkers: 'allow'}), p = await m.open(c, {url: srv.url + '/dokon/'}); eq(await ver(p), '1.2.2');
   await p.evaluate(() => navigator.serviceWorker.ready); await sotuv(p, 'p_yelim', 4); await sleep(200); srv.root = ROOT; await p.evaluate(() => Upd.check()); await sleep(200);
   await Promise.all([p.waitForEvent('framenavigated'), p.click('[data-act="upd-apply"]')]); await shell(p); eq([await ver(p), await qoldiq(p, 'p_yelim')], [VER, 6]);
